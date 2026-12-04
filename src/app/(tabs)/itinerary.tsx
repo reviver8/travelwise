@@ -1,9 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { CATEGORY_ICON, Icon } from '@/components/icon';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { START_TIMES, TIME_SLOTS, TimeDropdown } from '@/components/time-dropdown';
 import { Avatar, AvatarStack } from '@/components/ui/avatar';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,6 +13,7 @@ import { Card } from '@/components/ui/card';
 import { Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTrip } from '@/context/trip-context';
 import {
+  formatTime,
   getPollStats,
   isPollOpen,
   summarizeDay,
@@ -186,6 +189,23 @@ function TimelineItem({
   ideas: ReturnType<typeof useTrip>['ideas'];
 }) {
   const theme = useTheme();
+  const { isOrganizer, removeItineraryStop } = useTrip();
+  const [editing, setEditing] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string>();
+  const remove = async () => {
+    if (removing) return;
+    setRemoving(true);
+    setRemoveError(undefined);
+    try {
+      await removeItineraryStop(item.id);
+    } catch (cause) {
+      setRemoveError(errorMessage(cause));
+    } finally {
+      setRemoving(false);
+    }
+  };
   const author = item.addedBy ? memberById(item.addedBy) : undefined;
   const noteAuthor = item.note ? memberById(item.note.by) : undefined;
   const relatedPoll = polls.find((poll) => poll.id === item.sourcePollId)
@@ -272,6 +292,33 @@ function TimelineItem({
             <ThemedText type="caption" themeColor="textSecondary">Added by {author.name}</ThemedText>
           )}
 
+          {isOrganizer && item.status === 'confirmed' && !editing && !confirmRemove && (
+            <View style={styles.actions}>
+              <Button label="Edit schedule" size="small" variant="outline" onPress={() => setEditing(true)} />
+              <Button label="Remove stop" size="small" variant="secondary" onPress={() => setConfirmRemove(true)} />
+            </View>
+          )}
+          {isOrganizer && confirmRemove && (
+            <View style={[styles.editor, { borderColor: theme.border }]}>
+              <ThemedText type="smallBold">Remove {item.title}?</ThemedText>
+              <ThemedText type="caption" themeColor="textSecondary">
+                {item.sourcePollId
+                  ? 'The stop will be removed from the shared itinerary. The poll result will remain in Decisions.'
+                  : 'This removes the stop from the shared itinerary for everyone.'}
+              </ThemedText>
+              {!!removeError && (
+                <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">
+                  {removeError}
+                </ThemedText>
+              )}
+              <View style={styles.actions}>
+                <Button label={removing ? 'Removing…' : 'Confirm removal'} size="small" disabled={removing} onPress={remove} />
+                <Button label="Keep stop" size="small" variant="outline" disabled={removing} onPress={() => setConfirmRemove(false)} />
+              </View>
+            </View>
+          )}
+          {isOrganizer && editing && <StopEditor item={item} onCancel={() => setEditing(false)} />}
+
           {pending && pollIsLive && relatedPoll && (
             <VotingStatus poll={relatedPoll} votes={votesByPoll[relatedPoll.id] ?? {}} />
           )}
@@ -298,6 +345,66 @@ function TimelineItem({
             </ThemedText>
           </View>
         )}
+      </View>
+    </View>
+  );
+}
+
+function StopEditor({ item, onCancel }: { item: ItineraryItem; onCancel: () => void }) {
+  const theme = useTheme();
+  const { itinerary, rescheduleItineraryStop } = useTrip();
+  const currentDay = itinerary.find((entry) => entry.items.some((stop) => stop.id === item.id))?.day ?? 1;
+  const [day, setDay] = useState(currentDay);
+  const [start, setStart] = useState(item.startTime);
+  const [end, setEnd] = useState(item.endTime);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const valid = !!start && !!end && end > start;
+  const conflict = valid && itinerary.find((entry) => entry.day === day)?.items.find(
+    (stop) => stop.id !== item.id && stop.status === 'confirmed' && start < stop.endTime && stop.startTime < end
+  );
+  const withCurrent = (options: typeof TIME_SLOTS, value: string) =>
+    options.some((option) => option.value === value) || !value
+      ? options
+      : [...options, { value, label: formatTime(value) }].sort((a, b) => a.value.localeCompare(b.value));
+  const save = async () => {
+    if (!valid || conflict || saving) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      await rescheduleItineraryStop(item.id, { day, start, end });
+      onCancel();
+      router.setParams({ day: String(day) });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={[styles.editor, { borderColor: theme.border }]}>
+      <ThemedText type="smallBold">Edit schedule</ThemedText>
+      <ThemedText type="caption" themeColor="textSecondary">Choose a day and time. Confirmed stops cannot overlap.</ThemedText>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.actions}>
+        {itinerary.map((entry) => (
+          <Pressable key={entry.day} accessibilityRole="button" accessibilityState={{ selected: day === entry.day, disabled: saving }} disabled={saving} onPress={() => setDay(entry.day)} style={[styles.editorDay, { backgroundColor: day === entry.day ? theme.primary : theme.backgroundElement }]}>
+            <ThemedText type="caption" style={{ color: day === entry.day ? theme.onPrimary : theme.text }}>
+              Day {entry.day} · {entry.date}
+            </ThemedText>
+          </Pressable>
+        ))}
+      </ScrollView>
+      <View style={styles.actions}>
+        <TimeDropdown label="Start" value={start} options={withCurrent(START_TIMES, start)} disabled={saving} onChange={setStart} />
+        <TimeDropdown label="End" value={end} options={withCurrent(TIME_SLOTS, end)} disabled={saving} onChange={setEnd} />
+      </View>
+      {!valid && <ThemedText type="caption" themeColor="warning">End time must be after start time.</ThemedText>}
+      {!!conflict && <ThemedText type="caption" themeColor="warning">This overlaps with {conflict.title}. Choose another time.</ThemedText>}
+      {!!error && <ThemedText type="caption" themeColor="warning">{error}</ThemedText>}
+      <View style={styles.actions}>
+        <Button label={saving ? 'Saving…' : 'Save schedule'} size="small" disabled={!valid || !!conflict || saving} onPress={save} />
+        <Button label="Cancel" size="small" variant="outline" disabled={saving} onPress={onCancel} />
       </View>
     </View>
   );
@@ -347,6 +454,9 @@ function VotingStatus({
 }
 
 const styles = StyleSheet.create({
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' },
+  editor: { gap: Spacing.two, borderTopWidth: 1, paddingTop: Spacing.two, marginTop: Spacing.one },
+  editorDay: { paddingHorizontal: Spacing.two, paddingVertical: Spacing.two, borderRadius: Radius.pill },
   flex: {
     flex: 1,
   },

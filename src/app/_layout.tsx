@@ -76,6 +76,8 @@ function AppStack() {
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="sign-in" />
         </Stack.Protected>
+        <Stack.Screen name="operations" />
+        <Stack.Screen name="join" />
       </Stack>
 
       {!isSupabaseConfigured ? (

@@ -7,11 +7,11 @@ import {
   SAMPLE_ITINERARY_DETAILS,
   formatDay,
   formatTime,
-  findPlace,
   tripLength,
   type Idea,
   type IdeaCategory,
   type IdeaStatus,
+  type Coordinates,
   type ItineraryDay,
   type ItineraryStatus,
   type Member,
@@ -20,6 +20,7 @@ import {
   type Trip,
   type Votes,
 } from '@/data/trip';
+import { getLocalPlaceSuggestions } from '@/lib/place-search';
 import { supabase } from '@/lib/supabase';
 
 // Row shapes returned by the queries below. Regenerate with `supabase gen types` once the schema
@@ -45,8 +46,8 @@ type IdeaRow = {
   description: string;
   status: IdeaStatus;
   added_by: string;
-  map_x: number;
-  map_y: number;
+  latitude?: number | null;
+  longitude?: number | null;
   idea_likes: { user_id: string }[];
 };
 type PollRow = {
@@ -107,6 +108,15 @@ export type NewTrip = {
   startDate: string;
   endDate: string;
 };
+
+function normalizeExact(value: string) {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function knownPlace(title: string, destination: string) {
+  const name = normalizeExact(title);
+  return getLocalPlaceSuggestions(name, destination).find((place) => normalizeExact(place.name) === name);
+}
 
 /** Throws the Supabase error, if any, and returns the data otherwise. */
 function unwrap<T>(result: { data: unknown; error: { message: string } | null }): T {
@@ -212,21 +222,32 @@ export async function fetchTripData(tripId: string, userId: string): Promise<Tri
   const members: Member[] = unwrap<MemberRow[]>(membersRes).flatMap((row) =>
     row.profiles ? [{ ...row.profiles, role: row.role }] : []
   );
-  const sampleDetails = trip.name === 'Tokyo & Kyoto 2027' ? SAMPLE_ITINERARY_DETAILS : {};
+  const sampleDetails = trip.name === 'Tokyo & Kyoto 2027' && /\btokyo\b/i.test(trip.destination)
+    ? SAMPLE_ITINERARY_DETAILS
+    : {};
 
-  const ideas: Idea[] = unwrap<IdeaRow[]>(ideasRes).map((row) => ({
-    id: row.id,
-    title: row.title,
-    category: row.category,
-    price: row.price,
-    address: row.address || sampleDetails[row.title]?.address || findPlace(row.title)?.address || '',
-    description: row.description,
-    status: row.status,
-    addedBy: row.added_by,
-    likes: row.idea_likes.length,
-    likedByMe: row.idea_likes.some((like) => like.user_id === userId),
-    map: { x: row.map_x, y: row.map_y },
-  }));
+  const ideas: Idea[] = unwrap<IdeaRow[]>(ideasRes).map((row) => {
+    const place = sampleDetails[row.title] ?? knownPlace(row.title, trip.destination);
+    const address = row.address || place?.address || '';
+    const coordinates = row.latitude != null && row.longitude != null
+      ? { latitude: row.latitude, longitude: row.longitude }
+      : normalizeExact(address) === normalizeExact(place?.address ?? '')
+        ? place?.coordinates
+        : undefined;
+    return {
+      id: row.id,
+      title: row.title,
+      category: row.category,
+      price: row.price,
+      address,
+      coordinates,
+      description: row.description,
+      status: row.status,
+      addedBy: row.added_by,
+      likes: row.idea_likes.length,
+      likedByMe: row.idea_likes.some((like) => like.user_id === userId),
+    };
+  });
 
   const pollRows = unwrap<PollRow[]>(pollRes);
   const allPolls = pollRows.map((row): Poll & { deleted: boolean } => ({
@@ -292,7 +313,7 @@ export async function fetchTripData(tripId: string, userId: string): Promise<Tri
         .map((row) => {
           // Older sample trips stored only the place name and descriptive text.
           const idea = ideas.find((entry) => entry.title === row.title);
-          const place = findPlace(row.title);
+          const place = knownPlace(row.title, trip.destination);
           const sample = sampleDetails[row.title];
           return {
             id: row.id,
@@ -331,11 +352,18 @@ export async function fetchTripData(tripId: string, userId: string): Promise<Tri
 // Mutations
 // ---------------------------------------------------------------------------
 
-export type NewIdea = Pick<Idea, 'title' | 'category' | 'price' | 'description' | 'address'>;
+export type NewIdea = Pick<Idea, 'title' | 'category' | 'price' | 'description' | 'address'> & {
+  coordinates?: Coordinates;
+};
 export type Schedule = { day: number; start: string; end: string };
 
 export async function insertIdea(tripId: string, idea: NewIdea) {
-  unwrap(await supabase.from('ideas').insert({ trip_id: tripId, ...idea }));
+  const { coordinates, ...fields } = idea;
+  unwrap(await supabase.from('ideas').insert({
+    trip_id: tripId,
+    ...fields,
+    ...(coordinates ? { latitude: coordinates.latitude, longitude: coordinates.longitude } : {}),
+  }));
 }
 
 export async function setLike(ideaId: string, userId: string, liked: boolean) {
@@ -372,6 +400,19 @@ export async function resolvePoll(pollId: string, optionId: string, schedule?: S
       p_end: schedule?.end ?? null,
     })
   );
+}
+
+export async function rescheduleItineraryStop(itemId: string, schedule: Schedule) {
+  unwrap(await supabase.rpc('reschedule_itinerary_stop', {
+    p_item_id: itemId,
+    p_day: schedule.day,
+    p_start: schedule.start,
+    p_end: schedule.end,
+  }));
+}
+
+export async function removeItineraryStop(itemId: string) {
+  unwrap(await supabase.rpc('remove_itinerary_stop', { p_item_id: itemId }));
 }
 
 export async function upsertVote(pollId: string, userId: string, optionId: string) {

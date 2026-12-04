@@ -33,19 +33,20 @@ export const IDEA_CATEGORIES: IdeaCategory[] = [
 
 export type IdeaStatus = 'open' | 'proposed' | 'poll' | 'confirmed';
 
+export type Coordinates = { latitude: number; longitude: number };
+
 export type Idea = {
   id: string;
   title: string;
   category: IdeaCategory;
   price: string;
   address: string;
+  coordinates?: Coordinates;
   description: string;
   addedBy: string;
   likes: number;
   likedByMe: boolean;
   status: IdeaStatus;
-  /** Position on the placeholder map, in percent. */
-  map: { x: number; y: number };
 };
 
 // ---------------------------------------------------------------------------
@@ -150,7 +151,15 @@ export type ItineraryDay = {
 };
 
 /** Details missing from the original Tokyo & Kyoto sample rows. */
-export const SAMPLE_ITINERARY_DETAILS: Record<string, { address: string; price?: string }> = {
+export const SAMPLE_ITINERARY_DETAILS: Record<string, {
+  address: string;
+  price?: string;
+  coordinates?: Coordinates;
+}> = {
+  'Tsukiji Outer Market Food Tour': {
+    address: '4-16-2 Tsukiji, Chuo City, Tokyo',
+    coordinates: { latitude: 35.6655, longitude: 139.7707 },
+  },
   'Seafood Lunch at Toyosu Senkyaku Banrai': {
     address: '6-5-1 Toyosu, Koto City, Tokyo',
     price: '¥2,000 per person',
@@ -300,14 +309,3 @@ export const PLACES: Place[] = [
     tag: 'Fun & Night',
   },
 ];
-
-export const POPULAR_PLACES = ['Meiji Jingu', 'Tsukiji Outer Market', 'teamLab Planets'];
-
-export function findPlace(query: string) {
-  const q = query.trim().toLowerCase();
-  if (q.length < 3) return undefined;
-  return PLACES.find(
-    (place) =>
-      place.name.toLowerCase().includes(q) || place.keywords.some((keyword) => q.includes(keyword))
-  );
-}

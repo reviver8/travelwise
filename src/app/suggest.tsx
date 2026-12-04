@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,23 +10,16 @@ import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { MapPreview } from '@/components/ui/map-preview';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTrip } from '@/context/trip-context';
 import {
-  findPlace,
-  POPULAR_PLACES,
   SUGGEST_TAG_CATEGORY,
   type SuggestTag,
 } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
+import { getLocalPlaceSuggestions, searchPlaces, type PlaceSearchResult } from '@/lib/place-search';
 
 const NOTE_LIMIT = 280;
-
-function exactSavedPlace(name: string) {
-  const match = findPlace(name);
-  return match?.name.toLowerCase() === name.trim().toLowerCase() ? match : undefined;
-}
 
 const TAGS: { value: SuggestTag; icon: IconName }[] = [
   { value: 'Food', icon: 'food' },
@@ -43,33 +36,71 @@ export default function SuggestScreen() {
   const [tag, setTag] = useState<SuggestTag>('Sightseeing');
   const [address, setAddress] = useState('');
   const [cost, setCost] = useState('');
-  const matchedPlaceId = useRef<string | undefined>(undefined);
+  const [selectedPlace, setSelectedPlace] = useState<PlaceSearchResult>();
+  const [remoteResults, setRemoteResults] = useState<PlaceSearchResult[]>([]);
+  const [searchStatus, setSearchStatus] = useState<'idle' | 'searching' | 'done' | 'unavailable'>('idle');
+  const edited = useRef({ address: false, cost: false, tag: false });
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
 
-  const hasSavedPlaces = /\btokyo\b/i.test(trip.destination);
-  const place = hasSavedPlaces ? exactSavedPlace(query) : undefined;
   const title = query.trim();
-  // e.g. "TOKYO '27" from "Tokyo & Kyoto, Japan" ending in 2027.
+  const localResults = selectedPlace ? [] : getLocalPlaceSuggestions(title, trip.destination);
+  const suggestions = [...localResults, ...remoteResults.filter((result) =>
+    !localResults.some((local) => local.id === result.id ||
+      (local.name.toLowerCase() === result.name.toLowerCase() && local.address.toLowerCase() === result.address.toLowerCase()))
+  )].slice(0, 8);
   const tripTag = `${trip.destination.split(/[\s,&]/)[0].toUpperCase()} '${trip.endDate.slice(2, 4)}`;
-  // The iOS sheet starts below the status bar already; full-screen modals do not.
   const topInset = Platform.OS === 'ios' ? Spacing.four : insets.top + Spacing.three;
+
+  useEffect(() => {
+    if (title.length < 2 || selectedPlace) return;
+    const controller = new AbortController();
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(() => {
+      deadline = setTimeout(() => {
+        controller.abort();
+        setSearchStatus('unavailable');
+      }, 6000);
+      searchPlaces(title, trip.destination, { signal: controller.signal })
+        .then((results) => {
+          if (!controller.signal.aborted) {
+            setRemoteResults(results);
+            setSearchStatus('done');
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setSearchStatus('unavailable');
+        })
+        .finally(() => clearTimeout(deadline));
+    }, 700);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(deadline);
+      controller.abort();
+    };
+  }, [title, trip.destination, selectedPlace]);
 
   const changeQuery = (value: string) => {
     setQuery(value);
-    const match = hasSavedPlaces ? exactSavedPlace(value) : undefined;
-    if (match?.id !== matchedPlaceId.current) {
-      matchedPlaceId.current = match?.id;
-      if (match) setTag(match.tag);
-      setAddress((current) => match?.address ?? (current === place?.address ? '' : current));
-      setCost((current) => match?.price ?? (current === place?.price ? '' : current));
+    setRemoteResults([]);
+    setSearchStatus(value.trim().length >= 2 ? 'searching' : 'idle');
+    if (selectedPlace && value !== selectedPlace.name) {
+      setSelectedPlace(undefined);
+      if (!edited.current.address) setAddress('');
+      if (!edited.current.cost) setCost('');
+      if (!edited.current.tag) setTag('Sightseeing');
     }
   };
 
-  const pickPopular = (name: string) => {
-    matchedPlaceId.current = undefined;
-    changeQuery(findPlace(name)?.name ?? name);
+  const selectPlace = (place: PlaceSearchResult) => {
+    setSelectedPlace(place);
+    setQuery(place.name);
+    setRemoteResults([]);
+    setSearchStatus('idle');
+    if (!edited.current.address) setAddress(place.address);
+    if (!edited.current.cost) setCost(place.price ?? '');
+    if (!edited.current.tag) setTag(place.tag ?? 'Sightseeing');
   };
 
   const submit = async () => {
@@ -83,6 +114,7 @@ export default function SuggestScreen() {
         address: address.trim(),
         price: cost.trim(),
         description: note.trim(),
+        coordinates: selectedPlace && address.trim() === selectedPlace.address.trim() ? selectedPlace.coordinates : undefined,
       });
       router.dismissTo('/ideas');
     } catch (caught) {
@@ -144,31 +176,33 @@ export default function SuggestScreen() {
                 style={[styles.inputText, { color: theme.text }]}
               />
             </View>
-            {hasSavedPlaces && <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.popular}>
-              <ThemedText type="mono" themeColor="textSecondary">
-                POPULAR:
-              </ThemedText>
-              {POPULAR_PLACES.map((name) => (
-                <Pressable
-                  key={name}
-                  accessibilityRole="button"
-                  onPress={() => pickPopular(name)}
-                  style={({ pressed }) => [
-                    styles.popularChip,
-                    { backgroundColor: theme.backgroundElement },
-                    pressed && styles.pressed,
-                  ]}>
-                  <Icon name="pin" size={10} color={theme.textSecondary} />
-                  <ThemedText type="caption" style={styles.bold}>
-                    {name}
+            {!selectedPlace && (suggestions.length > 0 || !!title) && (
+              <View style={styles.suggestions}>
+                {!title && (
+                  <ThemedText type="caption" themeColor="textSecondary">Suggested places</ThemedText>
+                )}
+                {suggestions.map((result) => (
+                  <Pressable
+                    key={`${result.source}-${result.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${result.name}, ${result.address}`}
+                    onPress={() => selectPlace(result)}
+                    style={({ pressed }) => [styles.suggestion, { borderColor: theme.border }, pressed && styles.pressed]}>
+                    <ThemedText type="smallBold">{result.name}</ThemedText>
+                    {!!result.address && <ThemedText type="caption" themeColor="textSecondary">{result.address}</ThemedText>}
+                  </Pressable>
+                ))}
+                {!!title && (
+                  <ThemedText type="caption" themeColor="textSecondary" accessibilityLiveRegion="polite">
+                    {searchStatus === 'searching' ? 'Searching…' : searchStatus === 'unavailable'
+                      ? 'Online search unavailable. You can enter a place manually.'
+                      : searchStatus === 'done' && !suggestions.length
+                        ? 'No matches. You can enter a place manually.'
+                        : searchStatus === 'idle' ? 'Type at least two characters to search.' : 'Location data © OpenStreetMap contributors.'}
                   </ThemedText>
-                </Pressable>
-              ))}
-            </ScrollView>}
+                )}
+              </View>
+            )}
           </View>
 
           <View style={styles.field}>
@@ -182,7 +216,7 @@ export default function SuggestScreen() {
               <TextInput
                 accessibilityLabel="Street address"
                 value={address}
-                onChangeText={setAddress}
+                onChangeText={(value) => { edited.current.address = true; setAddress(value); }}
                 placeholder="Add the place address"
                 placeholderTextColor={theme.textSecondary}
                 autoCorrect={false}
@@ -191,39 +225,20 @@ export default function SuggestScreen() {
             </View>
           </View>
 
-          {place ? (
+          {selectedPlace && (
             <Card style={styles.placeCard}>
-              <MapPreview height={120} pins={[{ id: place.id, x: 50, y: 52 }]}>
-                <View style={styles.mapOverlay}>
-                  <Badge label={place.coords} icon="pin" style={styles.mapBadge} />
-                  <Badge label="Match Found" tone="accent" style={styles.mapBadge} />
-                </View>
-              </MapPreview>
-              <View style={styles.placeBody}>
-                <View style={styles.placeTitle}>
-                  <ThemedText type="smallBold" style={styles.flex}>
-                    {place.name}
-                  </ThemedText>
-                  <View style={styles.placePrice}>
-                    <ThemedText type="mono" themeColor="primary">
-                      {place.price}
-                    </ThemedText>
-                    <ThemedText type="mono" themeColor="textSecondary">
-                      {place.priceNote}
-                    </ThemedText>
-                  </View>
-                </View>
+              <ThemedText type="smallBold">{selectedPlace.name}</ThemedText>
+              <ThemedText type="caption" themeColor="textSecondary">{selectedPlace.address}</ThemedText>
+              {selectedPlace.coordinates && address.trim() === selectedPlace.address.trim() && (
                 <ThemedText type="caption" themeColor="textSecondary">
-                  {place.address}
+                  Coordinates: {selectedPlace.coordinates.latitude.toFixed(5)}, {selectedPlace.coordinates.longitude.toFixed(5)}
                 </ThemedText>
-                <View style={styles.placeTags}>
-                  <Badge label={place.kind} />
-                  <Badge label={place.hours} icon="clock" />
-                  <Badge label={place.rating} icon="star" tone="warning" />
-                </View>
-              </View>
+              )}
+              <ThemedText type="caption" themeColor="textSecondary">
+                {selectedPlace.source === 'openstreetmap' ? 'Location data © OpenStreetMap contributors' : 'Saved place'}
+              </ThemedText>
             </Card>
-          ) : null}
+          )}
 
           <View style={styles.field}>
             <ThemedText type="caption" style={styles.bold}>
@@ -238,7 +253,7 @@ export default function SuggestScreen() {
                     key={item.value}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
-                    onPress={() => setTag(item.value)}
+                    onPress={() => { edited.current.tag = true; setTag(item.value); }}
                     style={[
                       styles.tag,
                       {
@@ -266,7 +281,7 @@ export default function SuggestScreen() {
               <TextInput
                 accessibilityLabel="Estimated cost"
                 value={cost}
-                onChangeText={setCost}
+                onChangeText={(value) => { edited.current.cost = true; setCost(value); }}
                 placeholder="e.g. ¥2,000 or Free"
                 placeholderTextColor={theme.textSecondary}
                 style={[styles.inputText, { color: theme.text }]}
@@ -406,52 +421,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     paddingVertical: Spacing.two,
   },
-  popular: {
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  popularChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  suggestions: { gap: Spacing.one },
+  suggestion: {
+    minHeight: 44,
+    paddingVertical: Spacing.two,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: Spacing.one,
-    paddingHorizontal: Spacing.two,
-    minHeight: 26,
-    borderRadius: Radius.pill,
   },
-  placeCard: {
-    padding: Spacing.two,
-    gap: Spacing.two,
-  },
-  mapOverlay: {
-    position: 'absolute',
-    left: Spacing.two,
-    right: Spacing.two,
-    bottom: Spacing.two,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  mapBadge: {
-    alignSelf: 'auto',
-  },
-  placeBody: {
-    gap: Spacing.one,
-    paddingHorizontal: Spacing.one,
-    paddingBottom: Spacing.one,
-  },
-  placeTitle: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.two,
-  },
-  placePrice: {
-    alignItems: 'flex-end',
-  },
-  placeTags: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.one + 2,
-    marginTop: Spacing.one,
-  },
+  placeCard: { padding: Spacing.three, gap: Spacing.one },
   tags: {
     flexDirection: 'row',
     gap: Spacing.two,

@@ -9,7 +9,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { MapPreview } from '@/components/ui/map-preview';
+import { IdeasMap } from '@/components/ui/ideas-map';
 import { Segmented } from '@/components/ui/segmented';
 import { Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTrip } from '@/context/trip-context';
@@ -118,13 +118,7 @@ export default function IdeasScreen() {
 
       {view === 'map' && (
         <Card style={styles.mapCard}>
-          <MapPreview
-            height={280}
-            pins={visible.map((idea) => ({ id: idea.id, x: idea.map.x, y: idea.map.y }))}
-          />
-          <ThemedText type="caption" themeColor="textSecondary" style={styles.mapCaption}>
-            {visible.length} {visible.length === 1 ? 'place' : 'places'} pinned
-          </ThemedText>
+          <IdeasMap ideas={visible} />
         </Card>
       )}
 

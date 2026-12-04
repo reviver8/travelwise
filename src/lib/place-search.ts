@@ -1,0 +1,142 @@
+import { PLACES, type Coordinates, type SuggestTag } from '@/data/trip';
+
+export type PlaceSearchResult = {
+  id: string;
+  name: string;
+  address: string;
+  coordinates?: Coordinates;
+  price?: string;
+  tag?: SuggestTag;
+  source: 'catalog' | 'openstreetmap';
+};
+
+type CatalogPlace = PlaceSearchResult & { keywords: string[]; destinations: string[] };
+
+// Coordinates here come from the existing curated app catalog; the address and coordinate
+// display have already been paired there for these named places.
+const catalog: CatalogPlace[] = [
+  ...PLACES.map((place) => {
+    const [latitude, longitude] = place.coords.match(/[\d.]+/g)?.map(Number) ?? [];
+    return {
+      id: place.id,
+      name: place.name,
+      address: place.address,
+      ...(Number.isFinite(latitude) && Number.isFinite(longitude)
+        ? { coordinates: { latitude, longitude } }
+        : {}),
+      price: place.price,
+      tag: place.tag,
+      source: 'catalog' as const,
+      keywords: place.keywords,
+      destinations: ['tokyo'],
+    };
+  }),
+  {
+    id: 'kyoto-fushimi-inari', name: 'Fushimi Inari Taisha',
+    address: '68 Fukakusa Yabunouchicho, Fushimi Ward, Kyoto',
+    coordinates: { latitude: 34.9671, longitude: 135.7727 }, tag: 'Sightseeing', source: 'catalog',
+    keywords: ['fushimi inari', 'inari shrine'], destinations: ['kyoto'],
+  },
+  {
+    id: 'kyoto-kinkakuji', name: 'Kinkaku-ji',
+    address: '1 Kinkakujicho, Kita Ward, Kyoto',
+    coordinates: { latitude: 35.0394, longitude: 135.7292 }, tag: 'Sightseeing', source: 'catalog',
+    keywords: ['kinkakuji', 'kinkaku-ji', 'golden pavilion'], destinations: ['kyoto'],
+  },
+  {
+    id: 'kyoto-nishiki-market', name: 'Nishiki Market',
+    address: 'Nishikikoji-dori, Nakagyo Ward, Kyoto',
+    coordinates: { latitude: 35.0050, longitude: 135.7649 }, tag: 'Food', source: 'catalog',
+    keywords: ['nishiki', 'nishiki market'], destinations: ['kyoto'],
+  },
+];
+
+const normalize = (text: string) =>
+  text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+export function getLocalPlaceSuggestions(query: string, destination: string): PlaceSearchResult[] {
+  const q = normalize(query);
+  const dest = normalize(destination);
+  if (!dest || (q && q.length < 2)) return [];
+  const destinationWords = new Set(dest.split(' '));
+  return catalog
+    .filter((place) => place.destinations.some((city) => destinationWords.has(city)))
+    .filter((place) => {
+      if (!q) return true;
+      const haystack = normalize([place.name, place.address, ...place.keywords].join(' '));
+      return haystack.includes(q) || q.split(' ').every((word) => haystack.includes(word));
+    })
+    .slice(0, q ? 6 : 3)
+    .map(({ keywords: _keywords, destinations: _destinations, ...place }) => place);
+}
+
+type PhotonFeature = {
+  geometry?: { coordinates?: [number, number] };
+  properties?: Record<string, unknown> & { name?: string; street?: string; housenumber?: string; postcode?: string; city?: string; district?: string; county?: string; state?: string; country?: string; osm_id?: number; osm_type?: string };
+};
+
+function photonToResult(feature: PhotonFeature, destination: string): PlaceSearchResult | null {
+  const props = feature.properties;
+  const point = feature.geometry?.coordinates;
+  if (!props?.name || !point || !Number.isFinite(point[0]) || !Number.isFinite(point[1]) ||
+      Math.abs(point[0]) > 180 || Math.abs(point[1]) > 90) return null;
+  // Require the requested destination to appear in Photon locality/address data. The query itself
+  // is also destination-qualified; this extra gate prevents same-name places in other cities.
+  const destinationWords = normalize(destination).split(' ').filter((word) => word.length > 2);
+  const locality = [props.city, props.district, props.county, props.state, props.country].filter(Boolean);
+  const localityWords = new Set(normalize(locality.join(' ')).split(' '));
+  if (destinationWords.some((word) => !localityWords.has(word))) return null;
+  const street = [props.housenumber, props.street].filter(Boolean).join(' ');
+  const address = street
+    ? [...new Set([street, props.city ?? props.district, props.state, props.postcode, props.country])]
+        .filter(Boolean)
+        .join(', ')
+    : '';
+  return {
+    id: `osm-${props.osm_type ?? 'place'}-${props.osm_id ?? `${point[1]}-${point[0]}`}`,
+    name: props.name,
+    address,
+    coordinates: { latitude: point[1], longitude: point[0] },
+    source: 'openstreetmap',
+  };
+}
+
+/** Search Photon search-as-you-type, with the curated city catalog available offline. */
+export async function searchPlaces(
+  query: string,
+  destination: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<PlaceSearchResult[]> {
+  const q = query.trim();
+  const dest = destination.trim();
+  if (q.length < 2 || !dest || options.signal?.aborted) return [];
+
+  const local = getLocalPlaceSuggestions(q, dest);
+  const [cities, ...region] = dest.split(',');
+  const destinations = cities.split(/\s*(?:&|\/|\band\b)\s*/i)
+    .map((city) => city.trim())
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((city) => [city, ...region].join(','));
+  const searches = await Promise.allSettled(destinations.map(async (area) => {
+    const params = new URLSearchParams({ q: `${q}, ${area}`, limit: '6', lang: 'en' });
+    const response = await fetch(`https://photon.komoot.io/api/?${params.toString()}`, {
+      signal: options.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) throw new Error(`Place search unavailable (${response.status}).`);
+    const data = (await response.json()) as { features?: PhotonFeature[] };
+    return (data.features ?? []).flatMap((feature) => {
+      const result = photonToResult(feature, area);
+      return result ? [result] : [];
+    });
+  }));
+  if (options.signal?.aborted) return local;
+  if (searches.length && searches.every((result) => result.status === 'rejected')) {
+    throw new Error('Online place search is unavailable.');
+  }
+  const remote = searches.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+  const unique = new Map([...local, ...remote].map((result) => [result.id, result]));
+  return [...unique.values()].slice(0, 8);
+}
+

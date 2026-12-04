@@ -25,6 +25,8 @@ type TripContextValue = TripState & {
   createPoll: (question: string, ideaIds: string[]) => Promise<string>;
   castVote: (pollId: string, optionId: string) => Promise<void>;
   resolvePoll: (pollId: string, optionId: string, schedule?: Schedule) => Promise<void>;
+  rescheduleItineraryStop: (itemId: string, schedule: Schedule) => Promise<void>;
+  removeItineraryStop: (itemId: string) => Promise<void>;
   cancelPoll: (pollId: string) => Promise<void>;
   closePollVoting: (pollId: string) => Promise<void>;
   deletePoll: (pollId: string) => Promise<void>;
@@ -230,6 +232,16 @@ export function TripProvider({
 
     resolvePoll: async (pollId, optionId, schedule) => {
       await api.resolvePoll(pollId, optionId, schedule);
+      await refresh();
+    },
+
+    rescheduleItineraryStop: async (itemId, schedule) => {
+      await api.rescheduleItineraryStop(itemId, schedule);
+      await refresh();
+    },
+
+    removeItineraryStop: async (itemId) => {
+      await api.removeItineraryStop(itemId);
       await refresh();
     },
 

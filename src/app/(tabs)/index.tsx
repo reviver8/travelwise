@@ -11,22 +11,16 @@ import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
-import { MapPreview } from '@/components/ui/map-preview';
 import { Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTrip } from '@/context/trip-context';
 import { formatTripDates, isPollOpen, summarizeDay, tripLength } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
-
-const MAP_PINS = [
-  { id: 'shinjuku', x: 26, y: 34, label: 'Shinjuku' },
-  { id: 'shibuya', x: 34, y: 66, label: 'Shibuya' },
-  { id: 'toyosu', x: 70, y: 56, label: 'Toyosu' },
-];
+import { getInviteLink } from '@/lib/invite-link';
 
 export default function OverviewScreen() {
   const theme = useTheme();
-  const { trip, trips, members, ideas, polls, itinerary, joinTrip, switchTrip } = useTrip();
-  const [inviteStatus, setInviteStatus] = useState<{ tripId: string; text: string }>();
+  const { trip, trips, members, ideas, polls, itinerary, joinTrip, switchTrip, isOrganizer } = useTrip();
+  const [inviteStatus, setInviteStatus] = useState<{ tripId: string; text: string; link: string }>();
   const [showTrips, setShowTrips] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -45,17 +39,18 @@ export default function OverviewScreen() {
   const featuredDay = itinerary.find((day) => day.items.length > 0) ?? itinerary[0];
 
   const invite = async () => {
+    const link = getInviteLink(trip.inviteCode);
     try {
       if (Platform.OS === 'web') {
-        await navigator.clipboard.writeText(trip.inviteCode);
-        setInviteStatus({ tripId: trip.id, text: 'Invite code copied. Send it to your group.' });
+        await navigator.clipboard.writeText(link);
+        setInviteStatus({ tripId: trip.id, text: 'Invite link copied.', link });
       } else {
         await Share.share({
-          message: `Join "${trip.name}" on TravelWise with invite code ${trip.inviteCode}`,
+          message: `Join "${trip.name}" on TravelWise: ${link}\nInvite code: ${trip.inviteCode}`,
         });
       }
     } catch {
-      setInviteStatus({ tripId: trip.id, text: 'Select and copy the invite code below.' });
+      setInviteStatus({ tripId: trip.id, text: 'Select and copy the invite link.', link });
     }
   };
 
@@ -184,13 +179,14 @@ export default function OverviewScreen() {
           <ThemedText type="mono" themeColor="textSecondary" selectable>
             Invite code: {trip.inviteCode}
           </ThemedText>
-          {inviteStatus?.tripId === trip.id && (
-            <ThemedText type="caption" accessibilityLiveRegion="polite">
-              {inviteStatus.text}
-            </ThemedText>
-          )}
         </View>
       </Card>
+      {inviteStatus?.tripId === trip.id && (
+        <Card>
+          <ThemedText type="caption" accessibilityLiveRegion="polite">{inviteStatus.text}</ThemedText>
+          <ThemedText type="caption" themeColor="primary" selectable>{inviteStatus.link}</ThemedText>
+        </Card>
+      )}
       {showJoin ? (
         <Card style={styles.joinCard}>
           <Field
@@ -248,35 +244,15 @@ export default function OverviewScreen() {
         />
       </View>
 
-      {isTokyoSample && <>
-      <SectionHeader
-        title="Exploration Map"
-        trailing={
-          <Pressable
-            accessibilityRole="link"
-            onPress={() => router.navigate('/ideas?view=map')}
-            hitSlop={8}
-            style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
-            <ThemedText type="caption" themeColor="primary" style={styles.bold}>
-              View Map
-            </ThemedText>
-            <Icon name="openExternal" size={11} color={theme.primary} />
-          </Pressable>
-        }
-      />
-      <Card style={styles.mapCard}>
-        <MapPreview pins={MAP_PINS} height={150} />
-        <View style={styles.mapFooter}>
-          <Icon name="map" size={13} />
-          <ThemedText type="caption" style={[styles.bold, styles.flex]}>
-            Tokyo Exploration Map
-          </ThemedText>
-          <ThemedText type="caption" themeColor="textSecondary">
-            {MAP_PINS.length} areas mapped
-          </ThemedText>
-        </View>
-      </Card>
-      </>}
+      {isOrganizer && (
+        <>
+          <SectionHeader title="Organizer tools" />
+          <ActionRow href={'/operations' as Href} icon="vote" title="Operations dashboard" badge="Organizer" badgeTone="primary" subtitle="Review trip activity and export a summary" />
+        </>
+      )}
+
+      <SectionHeader title="Exploration Map" />
+      <ActionRow href={'/ideas?view=map' as Href} icon="map" title="View places on the map" badge={`${ideas.filter((idea) => idea.coordinates).length} located`} badgeTone="neutral" subtitle="Explore saved places and directions" />
     </Screen>
   );
 }

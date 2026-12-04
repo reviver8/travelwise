@@ -1,9 +1,9 @@
-import { Host, Picker } from '@expo/ui';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
+import { START_TIMES, TIME_SLOTS, TimeDropdown } from '@/components/time-dropdown';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { AvatarStack } from '@/components/ui/avatar';
@@ -13,48 +13,9 @@ import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTrip } from '@/context/trip-context';
-import { formatTime, isPollOpen, timeUntil, type Idea, type Poll } from '@/data/trip';
+import { isPollOpen, timeUntil, type Idea, type Poll } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
 import { confirmAction } from '@/lib/alert';
-
-const TIME_SLOTS = Array.from({ length: 49 }, (_, index) => {
-  const hour = String(Math.floor(index / 2)).padStart(2, '0');
-  const value = `${hour}:${index % 2 ? '30' : '00'}`;
-  return { value, label: index === 48 ? 'Midnight' : formatTime(value) };
-});
-const START_TIMES = TIME_SLOTS.slice(0, -1);
-
-function TimeDropdown({
-  label,
-  value,
-  options,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: typeof TIME_SLOTS;
-  disabled: boolean;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <View style={styles.timeField}>
-      <ThemedText type="caption" themeColor="textSecondary">{label}</ThemedText>
-      <Host matchContents={{ vertical: true }}>
-        <Picker
-          accessibilityLabel={label}
-          selectedValue={value}
-          onValueChange={onChange}
-          enabled={!disabled}>
-          <Picker.Item label="Select time" value="" />
-          {options.map((option) => (
-            <Picker.Item key={option.value} label={option.label} value={option.value} />
-          ))}
-        </Picker>
-      </Host>
-    </View>
-  );
-}
 
 export default function DecisionsScreen() {
   const { pollId, compose } = useLocalSearchParams<{ pollId?: string; compose?: string }>();
@@ -642,7 +603,11 @@ function PollView({
             />
           ) : (
             <ThemedText type="caption">
-              {poll.cancelledAt ? 'This poll was cancelled. Its ideas can be used again.' : 'Poll closed without adding a stop.'}
+              {poll.cancelledAt
+                ? 'This poll was cancelled. Its ideas can be used again.'
+                : poll.options.some((option) => option.id === poll.winningOptionId && !option.isSkip)
+                  ? 'The winning stop was removed from the itinerary.'
+                  : 'Poll closed without adding a stop.'}
             </ThemedText>
           )}
         </Card>
@@ -724,7 +689,6 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.one,
   },
   timeFields: { flexDirection: 'row', gap: Spacing.two },
-  timeField: { flex: 1, gap: Spacing.one },
   resolved: { marginTop: Spacing.two },
   composer: { gap: Spacing.two },
   questionInput: { minHeight: 76, textAlignVertical: 'top' },
