@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
@@ -13,13 +13,14 @@ import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
-import { errorMessage, useTrip } from '@/context/trip-context';
+import { errorMessage, useTrip, useTripState } from '@/context/trip-context';
 import { formatTripDates, isPollOpen, summarizeDay, tripLength } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
 import { confirmAction, showError } from '@/lib/alert';
 import { getInviteLink } from '@/lib/invite-link';
 
-const CHECKLIST_HIDDEN_KEY = 'travelwise.checklistHidden.v1';
+// v2 is keyed by user and trip. The v1 key is left untouched and no longer read.
+const CHECKLIST_HIDDEN_KEY = 'travelwise.checklistHidden.v2';
 
 /** Reads the web-only "hidden" flag; native keeps it in component state only. */
 function readChecklistHidden(key: string): boolean {
@@ -55,10 +56,14 @@ export default function OverviewScreen() {
     isOrganizer,
     userId,
   } = useTrip();
+  const { status } = useTripState();
   const { session, signOut } = useAuth();
   const [inviteStatus, setInviteStatus] = useState<{ tripId: string; text: string; link: string }>();
-  const checklistKey = userId ? `${CHECKLIST_HIDDEN_KEY}.${userId}` : CHECKLIST_HIDDEN_KEY;
-  const [checklistHidden, setChecklistHidden] = useState(() => readChecklistHidden(checklistKey));
+  // Hidden state is per trip: native keeps the trip id in component state, web also persists it.
+  const [dismissedTripId, setDismissedTripId] = useState<string>();
+  const checklistKey = `${CHECKLIST_HIDDEN_KEY}.${userId}.${trip.id}`;
+  const storedHidden = useMemo(() => readChecklistHidden(checklistKey), [checklistKey]);
+  const checklistHidden = dismissedTripId === trip.id || storedHidden;
   const [showTrips, setShowTrips] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -75,11 +80,14 @@ export default function OverviewScreen() {
   const isTokyoSample = trip.name === 'Tokyo & Kyoto 2027';
   // Feature the first day that has plans.
   const featuredDay = itinerary.find((day) => day.items.length > 0) ?? itinerary[0];
+  // Each row reflects what this user did in the current trip.
+  const suggestedIdea = ideas.some((idea) => idea.addedBy === userId);
+  const startedPoll = polls.some((poll) => poll.createdBy === userId);
   const votedOnPoll = polls.some((poll) => votesByPoll[poll.id]?.[userId] !== undefined);
   const hasStop = itinerary.some((day) => day.items.length > 0);
   const checklist: ChecklistRowProps[] = [
-    { label: 'Suggest an idea', done: ideas.length > 0, href: '/suggest' },
-    { label: 'Start a poll', done: polls.length > 0, href: { pathname: '/decisions', params: { compose: '1' } } },
+    { label: 'Suggest an idea', done: suggestedIdea, href: '/suggest' },
+    { label: 'Start a poll', done: startedPoll, href: { pathname: '/decisions', params: { compose: '1' } } },
     {
       label: 'Vote on a poll',
       done: votedOnPoll,
@@ -87,7 +95,9 @@ export default function OverviewScreen() {
     },
     { label: 'Add a stop to the itinerary', done: hasStop, href: '/itinerary' },
   ];
-  const checklistOpen = !checklistHidden && checklist.some((row) => !row.done);
+  // Render nothing until the trip has loaded; hide automatically once every row is done.
+  const checklistOpen =
+    status === 'ready' && !checklistHidden && checklist.some((row) => !row.done);
 
   const invite = async () => {
     const link = getInviteLink(trip.inviteCode);
@@ -234,7 +244,7 @@ export default function OverviewScreen() {
               hitSlop={8}
               onPress={() => {
                 writeChecklistHidden(checklistKey);
-                setChecklistHidden(true);
+                setDismissedTripId(trip.id);
               }}
               style={({ pressed }) => [styles.minTarget, pressed && styles.pressed]}>
               <ThemedText type="caption" themeColor="primary" style={styles.bold}>
