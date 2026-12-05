@@ -14,10 +14,19 @@ import { Field } from '@/components/ui/field';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { errorMessage, useTrip, useTripState } from '@/context/trip-context';
-import { formatTripDates, isPollOpen, summarizeDay, tripLength } from '@/data/trip';
+import {
+  formatDay,
+  formatTripDates,
+  isPollOpen,
+  summarizeDay,
+  tripLength,
+  type ItineraryDay,
+  type Poll,
+} from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
 import { confirmAction, showError } from '@/lib/alert';
 import { getInviteLink } from '@/lib/invite-link';
+import { buildPlanText, shortTime } from '@/lib/plan-text';
 import { removeTripMember } from '@/lib/trip-api';
 
 // v2 is keyed by user and trip. The v1 key is left untouched and no longer read.
@@ -78,6 +87,7 @@ export default function OverviewScreen() {
   const [membersOpen, setMembersOpen] = useState(true);
   const [removal, setRemoval] = useState<{ tripId: string; memberId: string; removing: boolean }>();
   const [memberError, setMemberError] = useState<string>();
+  const [planStatus, setPlanStatus] = useState<{ tripId: string; text: string }>();
   const { days, nights } = tripLength(trip);
   const organizer = members.find((member) => member.role === 'organizer');
   const openVotes = polls.filter((poll) => isPollOpen(poll)).length;
@@ -111,7 +121,27 @@ export default function OverviewScreen() {
   ];
   // Render nothing until the trip has loaded; hide automatically once every row is done.
   const checklistOpen =
-    status === 'ready' && !checklistHidden && checklist.some((row) => !row.done);
+    status === 'ready' && isOrganizer && !checklistHidden && checklist.some((row) => !row.done);
+
+  const needsVote = polls.filter(
+    (poll) => !poll.cancelledAt && isPollOpen(poll) && votesByPoll[poll.id]?.[userId] === undefined,
+  );
+  const nextUp = useMemo(() => getNextUp(trip.startDate, days, itinerary), [trip.startDate, days, itinerary]);
+
+  const sharePlan = async () => {
+    const text = buildPlanText(trip, itinerary);
+    try {
+      if (Platform.OS === 'web') {
+        await navigator.clipboard.writeText(text);
+        setPlanStatus({ tripId: trip.id, text: 'Plan copied.' });
+      } else {
+        const result = await Share.share({ message: text });
+        if (result.action === Share.sharedAction) setPlanStatus({ tripId: trip.id, text: 'Plan copied.' });
+      }
+    } catch {
+      setPlanStatus({ tripId: trip.id, text: 'Could not copy the plan.' });
+    }
+  };
 
   // Invite shows the link in the card; the Copy link button does the copying.
   const invite = () => {
@@ -266,8 +296,102 @@ export default function OverviewScreen() {
       </Card>
       {status === 'ready' && (
         <ThemedText type="caption" themeColor="textSecondary">
-          Anyone with the invite code can join. Everyone can suggest places and vote. The organizer starts the schedule from the winning poll.
+          {isOrganizer
+            ? 'Anyone with the invite code can join. Everyone can suggest places and vote. The organizer starts the schedule from the winning poll.'
+            : 'You can suggest places, like them and vote. The organizer schedules the winners.'}
         </ThemedText>
+      )}
+
+      {status === 'ready' && needsVote.length > 0 && (
+        <Card style={styles.glanceCard}>
+          <ThemedText type="smallBold" accessibilityRole="header">Needs your vote</ThemedText>
+          {needsVote.map((poll) => (
+            <View key={poll.id} style={styles.voteRow}>
+              <View style={styles.flex}>
+                <ThemedText type="caption" style={styles.bold}>{poll.question}</ThemedText>
+                {pollSlot(poll) !== '' && (
+                  <ThemedText type="caption" themeColor="textSecondary">{pollSlot(poll)}</ThemedText>
+                )}
+                <ThemedText type="caption" themeColor="textSecondary">
+                  Closes {formatClose(poll.closesAt)}
+                </ThemedText>
+              </View>
+              <Button
+                label="Vote"
+                size="small"
+                onPress={() => router.navigate({ pathname: '/decisions', params: { pollId: poll.id, compose: '0' } })}
+                style={styles.touch44}
+              />
+            </View>
+          ))}
+        </Card>
+      )}
+
+      {status === 'ready' && nextUp.kind !== 'over' && (
+        <Card style={styles.glanceCard}>
+          <ThemedText type="smallBold" accessibilityRole="header">Next up</ThemedText>
+          {nextUp.kind === 'before' && (
+            <ThemedText type="caption" themeColor="textSecondary">
+              Trip starts in {nextUp.daysLeft} {nextUp.daysLeft === 1 ? 'day' : 'days'}
+            </ThemedText>
+          )}
+          {nextUp.kind === 'none' && (
+            <ThemedText type="caption" themeColor="textSecondary">Nothing scheduled today</ThemedText>
+          )}
+          {nextUp.kind === 'stop' && (
+            <View style={styles.voteRow}>
+              <View style={styles.flex}>
+                <ThemedText type="caption" style={styles.bold}>{nextUp.item.title}</ThemedText>
+                <ThemedText type="caption" themeColor="textSecondary">
+                  {nextUp.current ? 'Now · ' : ''}{shortTime(nextUp.item.startTime)} to {shortTime(nextUp.item.endTime)}
+                </ThemedText>
+                {nextUp.item.address !== '' && (
+                  <ThemedText type="caption" themeColor="textSecondary">{nextUp.item.address}</ThemedText>
+                )}
+              </View>
+              <Button
+                label="Open day"
+                size="small"
+                variant="outline"
+                onPress={() => router.navigate({ pathname: '/itinerary', params: { day: String(nextUp.day) } })}
+                style={styles.touch44}
+              />
+            </View>
+          )}
+        </Card>
+      )}
+
+      {status === 'ready' && (
+        <Card style={styles.glanceCard}>
+          <ThemedText type="smallBold" accessibilityRole="header">Plan at a glance</ThemedText>
+          {itinerary.map((day) => (
+            <Pressable
+              key={day.day}
+              accessibilityRole="link"
+              accessibilityLabel={`Open day ${day.day}`}
+              onPress={() => router.navigate({ pathname: '/itinerary', params: { day: String(day.day) } })}
+              style={({ pressed }) => [styles.glanceDay, pressed && styles.pressed]}>
+              <ThemedText type="caption" style={styles.bold}>
+                Day {day.day} · {formatDay(trip.startDate, day.day - 1)}
+              </ThemedText>
+              {day.items.length === 0 ? (
+                <ThemedText type="caption" themeColor="textSecondary">Nothing planned yet</ThemedText>
+              ) : (
+                day.items.map((item) => (
+                  <ThemedText key={item.id} type="caption" themeColor="textSecondary" numberOfLines={1}>
+                    {shortTime(item.startTime)} {item.title}
+                  </ThemedText>
+                ))
+              )}
+            </Pressable>
+          ))}
+          <Button label="Share plan" variant="outline" icon="invite" onPress={sharePlan} style={styles.touch44} />
+          {planStatus?.tripId === trip.id && (
+            <ThemedText type="caption" themeColor="textSecondary" accessibilityLiveRegion="polite">
+              {planStatus.text}
+            </ThemedText>
+          )}
+        </Card>
       )}
 
       {checklistOpen && (
@@ -494,6 +618,45 @@ export default function OverviewScreen() {
   );
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "Sat, Dec 8 at 6:00 PM" in the device time zone. */
+function formatClose(iso: string) {
+  const d = new Date(iso);
+  const hour = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  return `${WEEKDAYS[d.getDay()]}, ${MONTH_NAMES[d.getMonth()]} ${d.getDate()} at ${hour}:${minutes} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+}
+
+function pollSlot(poll: Poll) {
+  if (!poll.plannedDay) return '';
+  const times = poll.plannedStart && poll.plannedEnd ? ` · ${shortTime(poll.plannedStart)} to ${shortTime(poll.plannedEnd)}` : '';
+  return `Day ${poll.plannedDay}${times}`;
+}
+
+type NextUp =
+  | { kind: 'before'; daysLeft: number }
+  | { kind: 'over' }
+  | { kind: 'none' }
+  | { kind: 'stop'; day: number; item: ItineraryDay['items'][number]; current: boolean };
+
+/** Finds the current or next stop today using the device clock. */
+function getNextUp(startDate: string, totalDays: number, itinerary: ItineraryDay[]): NextUp {
+  const now = new Date();
+  const [y, m, d] = startDate.split('-').map(Number);
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const offset = Math.round((todayUtc - Date.UTC(y, m - 1, d)) / 86_400_000);
+  if (offset < 0) return { kind: 'before', daysLeft: -offset };
+  if (offset >= totalDays) return { kind: 'over' };
+  const day = itinerary.find((entry) => entry.day === offset + 1);
+  const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const stops = [...(day?.items ?? [])].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const item = stops.find((stop) => shortTime(stop.endTime) > clock);
+  if (!day || !item) return { kind: 'none' };
+  return { kind: 'stop', day: day.day, item, current: shortTime(item.startTime) <= clock };
+}
+
 type ChecklistRowProps = {
   label: string;
   done: boolean;
@@ -585,6 +748,19 @@ function HeroArt() {
 }
 
 const styles = StyleSheet.create({
+  glanceCard: {
+    gap: Spacing.two,
+  },
+  voteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  glanceDay: {
+    minHeight: 44,
+    justifyContent: 'center',
+    gap: Spacing.half,
+  },
   tripSwitcher: {
     gap: Spacing.two,
   },
