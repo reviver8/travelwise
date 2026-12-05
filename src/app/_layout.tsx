@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Platform, useColorScheme } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { OfflineBanner } from '@/components/offline-banner';
 import { StatusOverlay } from '@/components/status-overlay';
 import { Colors } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/auth-context';
@@ -63,6 +64,7 @@ function AppStack() {
 
   return (
     <>
+      <OfflineBanner onReconnect={() => { if (status === 'ready') void refresh(); }} />
       {booted ? (
       <Stack screenOptions={{ headerShown: false }}>
         {/* Explicit redirects: without them, a guard flip can fall back to the unguarded /join screen. */}

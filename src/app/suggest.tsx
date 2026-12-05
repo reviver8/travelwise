@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CATEGORY_ICON, Icon } from '@/components/icon';
@@ -28,25 +28,75 @@ function isValidCost(text: string) {
   return amount === '' || /^\d+(\.\d+)?$/.test(amount);
 }
 
+const DRAFT_KEY = 'travelwise.suggestDraft.v1';
+
+type Draft = { name?: string; address?: string; category?: IdeaCategory; cost?: string; note?: string };
+
+function readDraft(): Draft | undefined {
+  if (Platform.OS !== 'web') return undefined;
+  try {
+    const raw = window.sessionStorage.getItem(DRAFT_KEY);
+    const parsed = raw ? JSON.parse(raw) : undefined;
+    return parsed && typeof parsed === 'object' ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function clearDraft() {
+  if (Platform.OS !== 'web') return;
+  try {
+    window.sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Drafts are a convenience only.
+  }
+}
+
+/** True when the result's address text never mentions the trip destination's first word. */
+function looksOutsideDestination(place: PlaceSearchResult, destination: string) {
+  const first = destination.split(/[\s,&]/).find(Boolean)?.toLowerCase();
+  if (!first || place.source === 'catalog' || !place.address) return false;
+  return !place.address.toLowerCase().includes(first);
+}
+
 const normalizeName = (text: string) => text.trim().toLowerCase();
 
 export default function SuggestScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { addIdea, ideas, trip, me, isOrganizer } = useTrip();
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<IdeaCategory>();
-  const [address, setAddress] = useState('');
-  const [cost, setCost] = useState('');
+  // Web only: an unsaved draft survives a reload (read once, before the first render).
+  const [draft] = useState(readDraft);
+  const [query, setQuery] = useState(draft?.name ?? '');
+  const [category, setCategory] = useState<IdeaCategory | undefined>(
+    draft?.category && IDEA_CATEGORIES.includes(draft.category) ? draft.category : undefined
+  );
+  const [address, setAddress] = useState(draft?.address ?? '');
+  const [cost, setCost] = useState(draft?.cost ?? '');
   const [selectedPlace, setSelectedPlace] = useState<PlaceSearchResult>();
   const [remoteResults, setRemoteResults] = useState<PlaceSearchResult[]>([]);
   const [searchStatus, setSearchStatus] = useState<'idle' | 'searching' | 'done' | 'unavailable'>('idle');
-  const edited = useRef({ address: false, cost: false, category: false });
-  const [note, setNote] = useState('');
+  const saved = useRef(false);
+  const edited = useRef({
+    address: !!draft?.address,
+    cost: !!draft?.cost,
+    category: !!draft?.category,
+  });
+  const [note, setNote] = useState((draft?.note ?? '').slice(0, NOTE_LIMIT));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [duplicateName, setDuplicateName] = useState<string>();
   const costValid = isValidCost(cost);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || saved.current) return;
+    try {
+      const empty = !query && !address && !category && !cost && !note;
+      if (empty) window.sessionStorage.removeItem(DRAFT_KEY);
+      else window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ name: query, address, category, cost, note }));
+    } catch {
+      // Drafts are a convenience only.
+    }
+  }, [query, address, category, cost, note]);
 
   const title = query.trim();
   const localResults = selectedPlace ? [] : getLocalPlaceSuggestions(title, trip.destination);
@@ -113,6 +163,29 @@ export default function SuggestScreen() {
     if (!edited.current.category && place.tag) setCategory(SUGGEST_TAG_CATEGORY[place.tag]);
   };
 
+  const leave = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/ideas');
+  };
+
+  const cancel = () => {
+    const hasDraft = !!(query.trim() || address.trim() || category || cost.trim() || note.trim());
+    const discard = () => {
+      saved.current = true;
+      clearDraft();
+      leave();
+    };
+    if (!hasDraft) return discard();
+    if (Platform.OS === 'web') {
+      if (window.confirm('Discard this place? What you entered will be lost.')) discard();
+    } else {
+      Alert.alert('Discard this place?', 'What you entered will be lost.', [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: discard },
+      ]);
+    }
+  };
+
   const addressReady = address.trim().length > 0;
   // The first missing item is named under the button. The button stays disabled until all are set.
   const missingItem = !title
@@ -151,6 +224,8 @@ export default function SuggestScreen() {
         description: note.trim(),
         coordinates,
       });
+      saved.current = true;
+      clearDraft();
       router.dismissTo('/ideas');
     } catch (caught) {
       setError(errorMessage(caught));
@@ -172,7 +247,7 @@ export default function SuggestScreen() {
           accessibilityRole="button"
           accessibilityLabel="Close"
           hitSlop={8}
-          onPress={() => router.back()}
+          onPress={cancel}
           style={({ pressed }) => [
             styles.close,
             { backgroundColor: theme.backgroundSelected },
@@ -216,6 +291,11 @@ export default function SuggestScreen() {
                 <ThemedText type="caption" themeColor="textSecondary" style={styles.foundText}>
                   Found: {selectedPlace.name}, {selectedPlace.address}
                 </ThemedText>
+                {looksOutsideDestination(selectedPlace, trip.destination) && (
+                  <ThemedText type="caption" themeColor="warning" style={styles.foundWarning}>
+                    This place may not be in {trip.destination}. Check the address.
+                  </ThemedText>
+                )}
                 <Pressable
                   accessibilityRole="link"
                   accessibilityLabel="Use a different place"
@@ -242,6 +322,11 @@ export default function SuggestScreen() {
                     style={({ pressed }) => [styles.suggestion, { borderColor: theme.border }, pressed && styles.pressed]}>
                     <ThemedText type="smallBold">{result.name}</ThemedText>
                     {!!result.address && <ThemedText type="caption" themeColor="textSecondary">{result.address}</ThemedText>}
+                    {looksOutsideDestination(result, trip.destination) && (
+                      <ThemedText type="caption" themeColor="warning">
+                        This place may not be in {trip.destination}. Check the address.
+                      </ThemedText>
+                    )}
                   </Pressable>
                 ))}
                 {!!title && (
@@ -408,7 +493,7 @@ export default function SuggestScreen() {
               <Button
                 label="View existing"
                 variant="secondary"
-                onPress={() => router.back()}
+                onPress={leave}
                 style={styles.cancel}
               />
               <Button
@@ -425,7 +510,7 @@ export default function SuggestScreen() {
             <Button
               label="Cancel"
               variant="secondary"
-              onPress={() => router.back()}
+              onPress={cancel}
               style={styles.cancel}
             />
             <Button
@@ -497,7 +582,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     paddingHorizontal: Spacing.three - 4,
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: Radius.small + 2,
     borderWidth: StyleSheet.hairlineWidth,
   },
@@ -520,6 +605,7 @@ const styles = StyleSheet.create({
     columnGap: Spacing.two,
   },
   foundText: { flexShrink: 1 },
+  foundWarning: { width: '100%' },
   linkButton: {
     minHeight: 44,
     justifyContent: 'center',

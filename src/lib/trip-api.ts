@@ -480,6 +480,10 @@ export function subscribeToTrip(
       { event: '*', schema: 'public', table: 'ideas', filter: `trip_id=eq.${tripId}` },
       onChange
     )
+    // Realtime cannot apply a column filter to DELETE events, and the delete payload carries only
+    // the primary key, so the filtered listener above never sees idea deletes. Listen for them
+    // unfiltered (row level security still limits them to readable rows) and refetch.
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'ideas' }, onChange)
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'trip_members', filter: `trip_id=eq.${tripId}` },
