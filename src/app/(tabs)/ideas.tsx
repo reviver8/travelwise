@@ -71,7 +71,7 @@ export default function IdeasScreen() {
           label="Compare Ideas in a Poll"
           icon="vote"
           variant="outline"
-          onPress={() => router.navigate({ pathname: '/decisions', params: { compose: '1' } })}
+          onPress={() => { const first = pollableIdeas[0]; if (first) setPollIdea(first); }}
         />
       )}
 
