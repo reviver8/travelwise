@@ -85,24 +85,41 @@ export default function DecisionsScreen() {
           })}
         </ScrollView>
       )}
-      {poll ? (
-        <PollView key={poll.id} poll={poll} votes={votes} ideaById={ideaById} />
+      {polls.length === 0 ? (
+        <EmptyPollCard
+          title="No polls yet."
+          caption="Start one from an idea: open Ideas, pick two or more places, and press Compare Ideas in a Poll."
+        />
       ) : (
-        <Card style={styles.empty}>
-          <ThemedText type="heading">No polls yet</ThemedText>
-          <ThemedText type="caption" themeColor="textSecondary" style={styles.centered}>
-            Create a poll to compare ideas, or start a vote from an idea card.
-          </ThemedText>
-          <Button
-            label="Browse Ideas"
-            icon="idea"
-            variant="outline"
-            size="small"
-            onPress={() => router.navigate('/ideas')}
-          />
-        </Card>
+        <>
+          {!polls.some((entry) => isPollOpen(entry)) && (
+            <EmptyPollCard
+              title="No open polls right now."
+              caption="Start a new poll from Ideas, or reinstate a cancelled poll."
+            />
+          )}
+          {poll ? <PollView key={poll.id} poll={poll} votes={votes} ideaById={ideaById} /> : null}
+        </>
       )}
     </Screen>
+  );
+}
+
+function EmptyPollCard({ title, caption }: { title: string; caption: string }) {
+  return (
+    <Card style={styles.empty}>
+      <ThemedText type="heading">{title}</ThemedText>
+      <ThemedText type="caption" themeColor="textSecondary" style={styles.centered}>
+        {caption}
+      </ThemedText>
+      <Button
+        label="Go to Ideas"
+        icon="idea"
+        variant="outline"
+        size="small"
+        onPress={() => router.navigate('/ideas')}
+      />
+    </Card>
   );
 }
 

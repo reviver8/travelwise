@@ -90,6 +90,7 @@ export default function OverviewScreen() {
   const startedPoll = polls.some((poll) => poll.createdBy === userId);
   const votedOnPoll = polls.some((poll) => votesByPoll[poll.id]?.[userId] !== undefined);
   const hasStop = itinerary.some((day) => day.items.length > 0);
+  const openPoll = polls.find((poll) => isPollOpen(poll));
   const checklist: ChecklistRowProps[] = [
     { label: 'Suggest an idea', done: suggestedIdea, href: '/suggest' },
     { label: 'Start a poll', done: startedPoll, href: { pathname: '/decisions', params: { compose: '1' } } },
@@ -98,7 +99,14 @@ export default function OverviewScreen() {
       done: votedOnPoll,
       href: nextPoll ? { pathname: '/decisions', params: { pollId: nextPoll.id, compose: '0' } } : '/decisions',
     },
-    { label: 'Add a stop to the itinerary', done: hasStop, href: '/itinerary' },
+    // Stops only come from a closed poll with a winning idea, so link to the poll that can still produce one.
+    {
+      label: hasStop ? 'Add a stop to the itinerary' : 'Schedule a stop with a poll',
+      done: hasStop,
+      href: openPoll
+        ? { pathname: '/decisions', params: { pollId: openPoll.id, compose: '0' } }
+        : { pathname: '/decisions', params: { compose: '1' } },
+    },
   ];
   // Render nothing until the trip has loaded; hide automatically once every row is done.
   const checklistOpen =
