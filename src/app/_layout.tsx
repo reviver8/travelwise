@@ -71,9 +71,13 @@ function AppStack() {
             }}
           />
         </Stack.Protected>
-        {/* Signed-in users can reach the create-trip screen, with or without an active trip. */}
-        <Stack.Protected guard={signedIn} redirectTo="/sign-in">
+        {/* Without a trip, the first-run welcome screen is the landing route. */}
+        <Stack.Protected guard={signedIn && !hasTrip} redirectTo={hasTrip ? '/' : '/sign-in'}>
           <Stack.Screen name="welcome" />
+        </Stack.Protected>
+        {/* Signed-in users can create another trip or browse their trips at any time. */}
+        <Stack.Protected guard={signedIn} redirectTo="/sign-in">
+          <Stack.Screen name="new-trip" />
           <Stack.Screen name="trips" />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn} redirectTo={hasTrip ? '/' : '/welcome'}>

@@ -59,7 +59,7 @@ export default function TripsScreen() {
 
   const actions = (
     <View style={styles.actions}>
-      <Button label="Create a trip" icon="addPlace" onPress={() => router.push('/welcome')} />
+      <Button label="Create a trip" icon="addPlace" onPress={() => router.push('/new-trip')} />
       <Button label="Join a trip" icon="invite" variant="outline" onPress={() => router.push('/join')} />
     </View>
   );
