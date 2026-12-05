@@ -6,6 +6,7 @@ import { CATEGORY_ICON, Icon } from '@/components/icon';
 import { PollForm } from '@/components/poll-form';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { START_TIMES, TIME_SLOTS, TimeDropdown } from '@/components/time-dropdown';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,7 +18,7 @@ import { errorMessage, useTrip } from '@/context/trip-context';
 import { IDEA_CATEGORIES, isPollOpen, type Idea, type IdeaCategory } from '@/data/trip';
 import { showError } from '@/lib/alert';
 import { useTheme } from '@/hooks/use-theme';
-import { removeIdea } from '@/lib/trip-api';
+import { removeIdea, scheduleIdea } from '@/lib/trip-api';
 
 type ViewMode = 'cards' | 'map';
 type Filter = IdeaCategory | 'All';
@@ -155,6 +156,8 @@ export default function IdeasScreen() {
         )
       )}
 
+      <View style={styles.listEnd} />
+
       {pollIdea && (
         <PollForm
           key={pollIdea.id}
@@ -191,7 +194,13 @@ function IdeaCard({
   onStartPoll: (idea: Idea) => void;
 }) {
   const theme = useTheme();
-  const { toggleLike, memberById, isOrganizer, refresh } = useTrip();
+  const { toggleLike, memberById, isOrganizer, refresh, trip } = useTrip();
+  const [scheduling, setScheduling] = useState(false);
+  const [day, setDay] = useState(1);
+  const [start, setStart] = useState('09:00');
+  const [end, setEnd] = useState('10:00');
+  const [saving, setSaving] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string>();
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string>();
@@ -214,6 +223,28 @@ function IdeaCard({
         )
       )?.day
     : undefined;
+
+  const tripDays = Math.max(
+    1,
+    Math.round((Date.parse(trip.endDate) - Date.parse(trip.startDate)) / 86400000) + 1 || 1
+  );
+  const canSchedule = isOrganizer && !hasPoll && idea.status !== 'confirmed';
+  const timeValid = end > start;
+  const submitSchedule = async () => {
+    if (!timeValid || saving) return;
+    setSaving(true);
+    setScheduleError(undefined);
+    try {
+      await scheduleIdea(idea.id, { day, start, end });
+      await refresh();
+      setScheduling(false);
+      router.navigate({ pathname: '/itinerary', params: { day: String(day) } });
+    } catch (error) {
+      setScheduleError(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const like = () =>
     toggleLike(idea.id).catch((error) => showError("Couldn't update like", errorMessage(error)));
@@ -326,6 +357,70 @@ function IdeaCard({
           )}
         </View>
       </View>
+      {canSchedule && !scheduling && (
+        <Button
+          label="Schedule now"
+          icon="calendar"
+          variant="secondary"
+          style={styles.touch}
+          onPress={() => {
+            setScheduleError(undefined);
+            setScheduling(true);
+          }}
+        />
+      )}
+      {canSchedule && scheduling && (
+        <View style={[styles.schedulePanel, { borderColor: theme.border }]}>
+          <ThemedText type="smallBold">Schedule now</ThemedText>
+          <ThemedText type="caption" themeColor="textSecondary">
+            Puts this place on the itinerary without a poll. Confirmed stops cannot overlap.
+          </ThemedText>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayChips}>
+            {Array.from({ length: tripDays }, (_, index) => index + 1).map((value) => (
+              <Pressable
+                key={value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: day === value, disabled: saving }}
+                disabled={saving}
+                onPress={() => setDay(value)}
+                style={[styles.dayChip, { backgroundColor: day === value ? theme.primary : theme.backgroundElement }]}>
+                <ThemedText type="caption" style={[styles.bold, { color: day === value ? theme.onPrimary : theme.text }]}>
+                  Day {value}
+                </ThemedText>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <View style={styles.removeButtons}>
+            <TimeDropdown label="Start" value={start} options={START_TIMES} disabled={saving} onChange={setStart} />
+            <TimeDropdown label="End" value={end} options={TIME_SLOTS} disabled={saving} onChange={setEnd} />
+          </View>
+          {!timeValid && (
+            <ThemedText type="caption" themeColor="warning">End time must be after start time.</ThemedText>
+          )}
+          {!!scheduleError && (
+            <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">
+              {scheduleError}
+            </ThemedText>
+          )}
+          <View style={styles.removeButtons}>
+            <Button
+              label={saving ? 'Scheduling…' : 'Schedule'}
+              size="small"
+              style={styles.touch}
+              disabled={!timeValid || saving}
+              onPress={submitSchedule}
+            />
+            <Button
+              label="Cancel"
+              size="small"
+              variant="outline"
+              style={styles.touch}
+              disabled={saving}
+              onPress={() => setScheduling(false)}
+            />
+          </View>
+        </View>
+      )}
           {isOrganizer && (
             <View style={styles.removeArea}>
               {removeError && (
@@ -333,7 +428,13 @@ function IdeaCard({
                   {removeError}
                 </ThemedText>
               )}
-              {!confirmingRemove ? (
+              {hasPoll || idea.status === 'confirmed' ? (
+                <ThemedText type="caption" themeColor="textSecondary">
+                  {hasPoll
+                    ? 'In an open poll. Close it to remove this idea.'
+                    : 'On the itinerary. Remove the stop first.'}
+                </ThemedText>
+              ) : !confirmingRemove ? (
                 <Button
                   label="Remove idea"
                   variant="outline"
@@ -407,6 +508,21 @@ function IdeaRow({ idea }: { idea: Idea }) {
 }
 
 const styles = StyleSheet.create({
+  listEnd: { height: Spacing.six + Spacing.four },
+  touch: { minHeight: 44 },
+  schedulePanel: {
+    gap: Spacing.two,
+    padding: Spacing.three - 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.medium,
+  },
+  dayChips: { gap: Spacing.two },
+  dayChip: {
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.three - 4,
+    minHeight: 44,
+    borderRadius: Radius.pill,
+  },
   removeArea: { gap: 8, marginTop: 4 },
   removeButtons: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   flex: {
@@ -433,6 +549,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: 14,
+    minHeight: 44,
     paddingVertical: Spacing.two,
   },
   filterScroll: {
