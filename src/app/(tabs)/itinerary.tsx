@@ -124,7 +124,7 @@ function DayPlan({ day }: { day: ItineraryDay }) {
         </ThemedText>
         <Icon name="group" size={13} color={theme.textSecondary} />
         <ThemedText type="mono" themeColor="textSecondary">
-          {members.length} squad {members.length === 1 ? 'member' : 'members'}
+          {members.length} trip {members.length === 1 ? 'member' : 'members'}
         </ThemedText>
       </View>
 
