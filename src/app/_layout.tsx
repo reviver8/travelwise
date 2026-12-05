@@ -1,5 +1,6 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { useState } from 'react';
 import { Platform, useColorScheme } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
@@ -55,8 +56,14 @@ function AppStack() {
   const signedIn = status !== 'signed-out';
   const hasTrip = status === 'ready';
 
+  // Mount the navigator only after the first load. Mounting while the trip is loading makes the
+  // router pick a fallback screen and drop the URL, so deep links such as /itinerary reset to Overview.
+  const [booted, setBooted] = useState(false);
+  if (!booted && !authLoading && status !== 'loading') setBooted(true);
+
   return (
     <>
+      {booted ? (
       <Stack screenOptions={{ headerShown: false }}>
         {/* Explicit redirects: without them, a guard flip can fall back to the unguarded /join screen. */}
         <Stack.Protected guard={hasTrip} redirectTo={signedIn ? '/welcome' : '/sign-in'}>
@@ -86,6 +93,7 @@ function AppStack() {
         <Stack.Screen name="operations" />
         <Stack.Screen name="join" />
       </Stack>
+      ) : null}
 
       {!isSupabaseConfigured ? (
         <StatusOverlay
