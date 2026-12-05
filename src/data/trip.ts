@@ -5,7 +5,7 @@
 
 export type Role = 'organizer' | 'member';
 
-export type Member = { id: string; name: string; color: string; role: Role };
+export type Member = { id: string; name: string; color: string; role: Role; joinedAt?: string };
 
 export type Trip = {
   id: string;
