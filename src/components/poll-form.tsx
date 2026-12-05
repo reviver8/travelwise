@@ -19,10 +19,8 @@ const DAY_END = 22 * 60;
 const SLOT = 30;
 /** Open gaps are split into windows of at most one hour, aligned to 30 minutes. */
 const MAX_WINDOW = 60;
-/** Timeline rows are 44px tall tap targets with a 30px bar inside. Three rows show without scrolling. */
-const TIMELINE_ROW = 44;
-const TIMELINE_BAR = 30;
-const TIMELINE_MAX_HEIGHT = TIMELINE_ROW * 3 + 22;
+/** Timeline rows are 44px tall tap targets with a 32px bar inside. Every trip day is shown. */
+const TIMELINE_BAR = 32;
 const TIMELINE_LABEL_WIDTH = 52;
 /** A stop block shows its title only when it is at least this many pixels wide. */
 const TIMELINE_LABEL_MIN_PX = 40;
@@ -68,8 +66,8 @@ const TEMPLATES: Template[] = [
 ];
 
 type PollFormProps = {
-  /** The idea the poll starts from. It is preselected and named in the suggested question. */
-  idea: Idea;
+  /** The idea the poll starts from. It is preselected and named in the suggested question. Omit to start empty. */
+  idea?: Idea;
   /** Ideas that can still join a poll. Should include `idea`. */
   ideas: Idea[];
   onClose: () => void;
@@ -90,18 +88,17 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
   const [templateId, setTemplateId] = useState<TemplateId | null>(null);
   // null means the question follows the template. Any typed text takes over until a template is tapped.
   const [customQuestion, setCustomQuestion] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string[]>([idea.id]);
+  const [selected, setSelected] = useState<string[]>(idea ? [idea.id] : []);
+  const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
 
-  // Only the first 8 eligible ideas can be compared. The starting idea always stays visible.
-  const firstIdeas = ideas.slice(0, MAX_OPTIONS);
-  const shownIdeas = firstIdeas.some((entry) => entry.id === idea.id)
-    ? firstIdeas
-    : [idea, ...firstIdeas.slice(0, MAX_OPTIONS - 1)];
-  const hasMoreIdeas = ideas.length > MAX_OPTIONS;
-  const shownIds = new Set(shownIdeas.map((entry) => entry.id));
-  const choices = selected.filter((id) => shownIds.has(id));
+  // Every eligible idea is listed. Selections that are no longer eligible are ignored.
+  const eligibleIds = new Set(ideas.map((entry) => entry.id));
+  const choices = selected.filter((id) => eligibleIds.has(id));
+  const query = search.trim().toLowerCase();
+  const shownIdeas = query ? ideas.filter((entry) => entry.title.toLowerCase().includes(query)) : ideas;
+  const atLimit = choices.length >= MAX_OPTIONS;
 
   const selectedDay = itinerary.find((day) => day.day === dayNumber);
   const dayStops = [...(selectedDay?.items ?? [])].sort((a, b) => a.startTime.localeCompare(b.startTime));
@@ -117,7 +114,9 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
   const activeTemplate = TEMPLATES.find((template) => template.id === activeTemplateId);
   const suggested = activeTemplate
     ? activeTemplate.build(dayNumber, slot)
-    : `Should we add ${idea.title}?`;
+    : idea
+      ? `Should we add ${idea.title}?`
+      : 'Which place should we choose?';
   const question = customQuestion ?? suggested;
   const templateIncomplete =
     customQuestion === null &&
@@ -136,11 +135,9 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
       ? dayNumber === null
         ? 'Pick a day to finish the question.'
         : 'Pick an open time to finish the question.'
-      : choices.length === 0
-        ? 'Pick at least two places to continue.'
-        : needsMore
-          ? 'Pick one more place to continue.'
-          : undefined;
+      : needsMore
+        ? 'Choose 2 to 8 places to compare.'
+        : undefined;
 
   const pickDay = (day: number) => {
     setError(undefined);
@@ -163,7 +160,7 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
   const toggle = (id: string) => {
     setError(undefined);
     setSelected((current) => {
-      const active = current.filter((entry) => shownIds.has(entry));
+      const active = current.filter((entry) => eligibleIds.has(entry));
       if (active.includes(id)) return active.filter((entry) => entry !== id);
       return active.length < MAX_OPTIONS ? [...active, id] : active;
     });
@@ -352,7 +349,7 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
             )}
 
             <View style={styles.section}>
-              <ThemedText type="smallBold">3. Pick a question</ThemedText>
+              <ThemedText type="smallBold">{selectedDay ? '3' : '2'}. Pick a question</ThemedText>
               <View accessibilityRole="radiogroup" accessibilityLabel="Question templates" style={styles.choiceList}>
                 {TEMPLATES.map((template) => {
                   const checked = customQuestion === null && activeTemplateId === template.id;
@@ -403,10 +400,31 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
               {choices.length} selected
             </ThemedText>
 
+            <Field
+              label="Search places"
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search by name"
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              editable={!saving}
+            />
+            {atLimit && (
+              <ThemedText type="caption" themeColor="textSecondary" accessibilityLiveRegion="polite">
+                You can compare up to {MAX_OPTIONS} places in one poll.
+              </ThemedText>
+            )}
+
             <View accessibilityRole="group" accessibilityLabel="Poll place choices" style={styles.choiceList}>
+              {shownIdeas.length === 0 && (
+                <ThemedText type="caption" themeColor="textSecondary">
+                  No places match your search.
+                </ThemedText>
+              )}
               {shownIdeas.map((entry) => {
                 const checked = choices.includes(entry.id);
-                const disabled = saving || (!checked && choices.length >= MAX_OPTIONS);
+                const disabled = saving || (!checked && atLimit);
                 return (
                   <Pressable
                     key={entry.id}
@@ -421,6 +439,7 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
                         borderColor: checked ? theme.primary : theme.border,
                         backgroundColor: checked ? theme.primarySoft : theme.background,
                       },
+                      disabled && !checked && styles.dimmed,
                       pressed && styles.pressed,
                     ]}>
                     <View style={styles.placeText}>
@@ -443,12 +462,6 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
                 );
               })}
             </View>
-
-            {hasMoreIdeas && (
-              <ThemedText type="caption" themeColor="textSecondary">
-                Only the first {MAX_OPTIONS} places can be compared in one poll.
-              </ThemedText>
-            )}
 
             {error && (
               <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">
@@ -493,7 +506,7 @@ function DayTimeline({ days, selectedDay, slot, disabled, onPickDay }: DayTimeli
 
   return (
     <View>
-      <ScrollView style={styles.timelineScroll} nestedScrollEnabled>
+      <View>
         {days.map((day) => {
           const checked = day.day === selectedDay;
           return (
@@ -550,7 +563,7 @@ function DayTimeline({ days, selectedDay, slot, disabled, onPickDay }: DayTimeli
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
       <View style={styles.axis}>
         <View style={styles.axisRow}>
           <ThemedText type="caption" themeColor="textSecondary">
@@ -727,9 +740,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  timelineScroll: {
-    maxHeight: TIMELINE_MAX_HEIGHT,
-  },
   timelineRow: {
     minHeight: 44,
     flexDirection: 'row',
@@ -775,6 +785,9 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.7,
+  },
+  dimmed: {
+    opacity: 0.45,
   },
   center: {
     textAlign: 'center',

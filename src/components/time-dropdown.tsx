@@ -28,6 +28,7 @@ export function TimeDropdown({
   return (
     <View style={styles.field}>
       <ThemedText type="caption" themeColor="textSecondary">{label}</ThemedText>
+      <View style={styles.select}>
       <Host matchContents={{ vertical: true }}>
         <Picker
           accessibilityLabel={label}
@@ -40,8 +41,12 @@ export function TimeDropdown({
           ))}
         </Picker>
       </Host>
+      </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({ field: { flex: 1, gap: Spacing.one } });
+const styles = StyleSheet.create({
+  field: { flex: 1, gap: Spacing.one },
+  select: { minHeight: 44, justifyContent: 'center' },
+});
