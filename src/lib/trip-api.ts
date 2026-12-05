@@ -55,6 +55,9 @@ type PollRow = {
   question: string;
   created_by: string;
   closes_at: string;
+  planned_day?: number | null;
+  planned_start?: string | null;
+  planned_end?: string | null;
   resolved_at?: string | null;
   cancelled_at?: string | null;
   deleted_at?: string | null;
@@ -255,6 +258,9 @@ export async function fetchTripData(tripId: string, userId: string): Promise<Tri
     question: row.question,
     createdBy: row.created_by,
     closesAt: row.closes_at,
+    plannedDay: row.planned_day ?? null,
+    plannedStart: row.planned_start ?? null,
+    plannedEnd: row.planned_end ?? null,
     cancelledAt: row.cancelled_at ?? undefined,
     deleted: !!row.deleted_at,
     resolvedAt: row.resolved_at ?? undefined,
@@ -550,4 +556,23 @@ export async function reinstatePoll(pollId: string) {
 /** Removes a member from the trip. Organizers only. The member's ideas, polls, and votes stay. */
 export async function removeTripMember(tripId: string, userId: string) {
   unwrap(await supabase.rpc('remove_trip_member', { p_trip_id: tripId, p_user_id: userId }));
+}
+
+/** Creates a poll that also stores the day and time slot the group is choosing between. */
+export async function createPollWithSlot(
+  tripId: string,
+  question: string,
+  ideaIds: string[],
+  slot: { day: number; start: string; end: string }
+) {
+  return unwrap<string>(
+    await supabase.rpc('create_poll_slot', {
+      p_trip_id: tripId,
+      p_question: question,
+      p_idea_ids: ideaIds,
+      p_day: slot.day,
+      p_start: slot.start,
+      p_end: slot.end,
+    })
+  );
 }
