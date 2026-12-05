@@ -9,6 +9,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTrip } from '@/context/trip-context';
 import type { Idea } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
+import { createPollWithSlot } from '@/lib/trip-api';
 
 const MAX_OPTIONS = 8;
 const MIN_OPTIONS = 2;
@@ -72,11 +73,11 @@ type PollFormProps = {
 /**
  * Bottom sheet for starting a poll from an idea. The day and open time come from the trip's
  * itinerary, the question is built from a template, and options are picked from large place
- * cards, never typed. Nothing is saved until the "Create Poll" button is pressed.
+ * cards, never typed. Nothing is saved until the "Create poll" button is pressed.
  */
 export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollFormProps) {
   const theme = useTheme();
-  const { itinerary } = useTrip();
+  const { itinerary, trip, refresh } = useTrip();
   const [dayNumber, setDayNumber] = useState<number | null>(null);
   const [slot, setSlot] = useState<OpenWindow | null>(null);
   const [templateId, setTemplateId] = useState<TemplateId | null>(null);
@@ -171,12 +172,33 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
     setSaving(true);
     setError(undefined);
     try {
-      const pollId = await onCreate(trimmed, choices);
+      // A picked day and open window are saved with the poll. Otherwise the poll is created as before.
+      const pollId =
+        slot && dayNumber !== null
+          ? await createSlotPoll(trip.id, trimmed, choices, dayNumber, slot)
+          : await onCreate(trimmed, choices);
       onCreated(pollId);
     } catch (caught) {
       setError(errorMessage(caught));
       setSaving(false);
     }
+  };
+
+  /** Same success handling as the context's createPoll: create, then refresh the trip's data. */
+  const createSlotPoll = async (
+    tripId: string,
+    question: string,
+    ideaIds: string[],
+    day: number,
+    slotWindow: OpenWindow
+  ) => {
+    const pollId = await createPollWithSlot(tripId, question, ideaIds, {
+      day,
+      start: clockSeconds(slotWindow.start),
+      end: clockSeconds(slotWindow.end),
+    });
+    await refresh();
+    return pollId;
   };
 
   return (
@@ -190,7 +212,7 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
         />
         <View style={[styles.sheet, { backgroundColor: theme.background, borderColor: theme.border }]}>
           <View style={styles.header}>
-            <ThemedText type="heading">Start a poll</ThemedText>
+            <ThemedText type="heading">New poll</ThemedText>
             <Button label="Cancel" size="small" variant="outline" disabled={saving} onPress={onClose} />
           </View>
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -395,7 +417,7 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
             )}
 
             <Button
-              label={saving ? 'Creating…' : 'Create Poll'}
+              label={saving ? 'Creating…' : 'Create poll'}
               icon="vote"
               disabled={!canSubmit}
               onPress={submit}
@@ -420,6 +442,11 @@ function toMinutes(time: string) {
 /** Minutes after midnight as "HH:MM". */
 function clock(total: number) {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+/** Minutes after midnight as "HH:MM:00", the form the poll slot is saved in. */
+function clockSeconds(total: number) {
+  return `${clock(total)}:00`;
 }
 
 /**
