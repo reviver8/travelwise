@@ -34,8 +34,18 @@ type TripContextValue = TripState & {
 
 const TripContext = createContext<TripContextValue | null>(null);
 
+const OFFLINE_MESSAGE =
+  "You're offline or the connection dropped. Your change was not saved. Check your connection and try again.";
+const NETWORK_PHRASES = /failed to fetch|networkerror|load failed|network request failed/i;
+
 export function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+  if (error instanceof Error) {
+    if (NETWORK_PHRASES.test(error.message) || (error instanceof TypeError && /fetch/i.test(error.message))) {
+      return OFFLINE_MESSAGE;
+    }
+    return error.message;
+  }
+  return 'Something went wrong. Please try again.';
 }
 
 const activeTripStorageKey = (userId: string) => `travelwise.active-trip.${userId}`;
