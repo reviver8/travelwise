@@ -578,7 +578,7 @@ export default function OverviewScreen() {
               params: nextPoll ? { pollId: nextPoll.id, compose: '0' } : ideasReady >= 2 ? { compose: '1' } : {},
             }}
             icon="vote"
-            title={!nextPoll && ideasReady >= 2 ? 'Create a poll' : 'Decisions'}
+            title={!nextPoll && ideasReady >= 2 ? 'Create a poll' : 'Polls'}
             badge={`${openVotes} open ${openVotes === 1 ? 'poll' : 'polls'}`}
             badgeTone="warning"
             subtitle={nextPoll ? 'Vote or review the result' : 'Turn ideas into a group decision'}

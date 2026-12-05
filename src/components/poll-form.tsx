@@ -646,6 +646,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.4)',
   },
   sheet: {
+    // Keep the sheet phone-sized on wide screens, centred at the bottom.
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
     maxHeight: '85%',
     borderTopLeftRadius: Radius.medium,
     borderTopRightRadius: Radius.medium,

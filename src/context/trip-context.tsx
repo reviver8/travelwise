@@ -43,6 +43,10 @@ export function errorMessage(error: unknown) {
     if (NETWORK_PHRASES.test(error.message) || (error instanceof TypeError && /fetch/i.test(error.message))) {
       return OFFLINE_MESSAGE;
     }
+    // Match the wording the invite page uses for an unknown code.
+    if (error.message === 'No trip found for that invite code') {
+      return 'No trip matches this invite code. Ask the group to share it again.';
+    }
     return error.message;
   }
   return 'Something went wrong. Please try again.';

@@ -27,14 +27,20 @@ export default function IdeasScreen() {
   const theme = useTheme();
   const { ideas, polls, itinerary, createPoll } = useTrip();
   // The view mode lives in the URL so other screens can link straight to the map.
-  const params = useLocalSearchParams<{ view?: string }>();
+  const params = useLocalSearchParams<{ view?: string; compose?: string }>();
   const view: ViewMode = params.view === 'map' ? 'map' : 'cards';
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
   // The idea whose poll form is open. Nothing is created until the form's Create Poll button.
   const [pollIdea, setPollIdea] = useState<Idea>();
   // The form also opens with nothing pre-selected (Compare Ideas in a Poll), which has no starting idea.
-  const [pollOpen, setPollOpen] = useState(false);
+  const [pollOpenLocal, setPollOpenLocal] = useState(false);
+  // Other screens open the same form with ?compose=poll (Polls tab "New poll", the checklist).
+  const pollOpen = pollOpenLocal || params.compose === 'poll';
+  const setPollOpen = (open: boolean) => {
+    setPollOpenLocal(open);
+    if (!open && params.compose) router.setParams({ compose: '' });
+  };
   const linkedIdeaIds = new Set(
     polls.filter((poll) => !poll.resolvedAt).flatMap((poll) => poll.options.map((option) => option.ideaId))
   );
@@ -310,12 +316,12 @@ function IdeaCard({
           {hasPoll ? (
             <>
               <Badge
-                label={relatedPoll ? (votingOpen ? 'Voting open' : 'Voting closed') : 'In Decisions'}
+                label={relatedPoll ? (votingOpen ? 'Voting open' : 'Voting closed') : 'In Polls'}
                 icon="vote"
                 tone="info"
               />
               <Button
-                label={relatedPoll ? (votingOpen ? 'View Poll' : 'View Results') : 'Open Decisions'}
+                label={relatedPoll ? (votingOpen ? 'View Poll' : 'View Results') : 'Open Polls'}
                 icon="chevronRight"
                 variant="outline"
                 size="small"

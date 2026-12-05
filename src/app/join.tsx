@@ -159,9 +159,20 @@ export default function JoinTripScreen() {
     );
   } else if (current?.status === 'missing') {
     body = (
-      <ThemedText themeColor="textSecondary">
-        No trip matches this invite code. Ask the group to share it again.
-      </ThemedText>
+      <>
+        <ThemedText themeColor="textSecondary">
+          No trip matches this invite code. Ask the group to share it again.
+        </ThemedText>
+        {/* Clearing the code in the URL brings the code field back so another code can be tried. */}
+        <Button
+          label="Try another code"
+          variant="soft"
+          onPress={() => {
+            setTypedCode('');
+            router.setParams({ code: '' });
+          }}
+        />
+      </>
     );
   } else if (!trip) {
     body = <ActivityIndicator color={theme.primary} />;

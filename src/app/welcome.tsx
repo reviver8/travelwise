@@ -41,13 +41,15 @@ export default function WelcomeScreen() {
     };
   }, []);
 
-  // On success the trip loads and the router switches to the tabs.
+  // On success the trip loads and the user lands on its Overview.
   const run = async (kind: 'demo' | 'join', action: () => Promise<void>) => {
     if (busy) return;
     setBusy(kind);
     setError(undefined);
     try {
       await action();
+      // From /new-trip the user already has a trip, so no guard flips: go to the new trip explicitly.
+      router.replace('/');
     } catch (caught) {
       setError(errorMessage(caught));
       setBusy(undefined);
@@ -76,7 +78,7 @@ export default function WelcomeScreen() {
             <Button label="My trips" variant="outline" onPress={() => router.push('/trips')} />
           )}
 
-          <CreateTripForm />
+          <CreateTripForm onCreated={() => router.replace('/')} />
 
           <Card style={styles.card}>
             <ThemedText type="heading">Join your group</ThemedText>

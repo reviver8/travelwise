@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -10,7 +10,6 @@ import { AvatarStack } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Field } from '@/components/ui/field';
 import { Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTrip } from '@/context/trip-context';
 import { isPollOpen, type Idea, type Poll } from '@/data/trip';
@@ -34,34 +33,15 @@ export default function DecisionsScreen() {
   const poll = polls.find((entry) => entry.id === selectedId) ?? sortedPolls[0];
   const votes = poll ? votesByPoll[poll.id] ?? {} : {};
   const ideaById = useMemo(() => new Map(trip.ideas.map((idea) => [idea.id, idea])), [trip.ideas]);
-  const linkedIdeaIds = useMemo(
-    () => new Set(polls
-      .filter((entry) => !entry.resolvedAt)
-      .flatMap((entry) => entry.options.map((option) => option.ideaId))),
-    [polls]
-  );
 
+  // One way to start a poll: the form on the Ideas screen (day, time slot, templates, itinerary at a glance).
   if (composing) {
-    const eligibleIdeas = trip.ideas.filter((idea) =>
-      (idea.status === 'open' || idea.status === 'proposed') && !linkedIdeaIds.has(idea.id)
-    );
-    return (
-      <Screen title="Polls">
-        <PollComposer
-          ideas={eligibleIdeas}
-          onCancel={() => router.setParams({ compose: '0' })}
-          onCreated={(id) => {
-            setLocalPollId(id);
-            router.setParams({ pollId: id, compose: '0' });
-          }}
-        />
-      </Screen>
-    );
+    return <Redirect href={{ pathname: '/ideas', params: { compose: 'poll' } }} />;
   }
 
   return (
     <Screen title="Polls">
-      <Button label="New poll" icon="vote" onPress={() => router.setParams({ compose: '1' })} />
+      <Button label="New poll" icon="vote" onPress={() => router.navigate({ pathname: '/ideas', params: { compose: 'poll' } })} />
       {polls.length > 1 && (
         <ScrollView
           horizontal
@@ -188,129 +168,6 @@ function EmptyPollCard({ title, caption }: { title: string; caption: string }) {
         onPress={() => router.navigate('/ideas')}
       />
     </Card>
-  );
-}
-
-function PollComposer({
-  ideas,
-  onCancel,
-  onCreated,
-}: {
-  ideas: Idea[];
-  onCancel: () => void;
-  onCreated: (id: string) => void;
-}) {
-  const { createPoll } = useTrip();
-  const theme = useTheme();
-  const [question, setQuestion] = useState('');
-  const [selected, setSelected] = useState<string[]>([]);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
-  const eligibleIds = new Set(ideas.map((idea) => idea.id));
-  const selectedIds = selected.filter((id) => eligibleIds.has(id));
-  const canPublish = !saving && !!question.trim() && selectedIds.length >= 2 && selectedIds.length <= 8;
-  const toggle = (id: string) => {
-    setSelected((current) => {
-      const choices = current.filter((selectedId) => eligibleIds.has(selectedId));
-      if (choices.includes(id)) return choices.filter((selectedId) => selectedId !== id);
-      return choices.length < 8 ? [...choices, id] : choices;
-    });
-    setError(undefined);
-  };
-  const submit = async () => {
-    if (!canPublish) return;
-    setSaving(true);
-    setError(undefined);
-    try {
-      const id = await createPoll(question.trim(), selectedIds);
-      onCreated(id);
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <View style={styles.composer}>
-      <View style={styles.rowBetween}>
-        <ThemedText type="heading">Create a poll</ThemedText>
-        <Button label="Cancel" size="small" variant="outline" disabled={saving} onPress={onCancel} />
-      </View>
-      <Field
-        label="Poll question"
-        value={question}
-        onChangeText={setQuestion}
-        maxLength={160}
-        multiline
-        editable={!saving}
-        placeholder="Where should we spend Saturday afternoon (2:00 PM – 5:00 PM)?"
-        inputStyle={styles.questionInput}
-      />
-      <ThemedText type="smallBold">Choose 2–8 ideas</ThemedText>
-      {ideas.length < 2 && (
-        <Card style={styles.emptyChoices}>
-          <ThemedText type="caption" themeColor="textSecondary">
-            You need two available ideas. Add more in Ideas to create this poll.
-          </ThemedText>
-          <Button
-            label="Go to Ideas"
-            size="small"
-            variant="outline"
-            icon="idea"
-            onPress={() => router.navigate('/ideas')}
-          />
-        </Card>
-      )}
-      {ideas.length > 0 && (
-        <View accessibilityRole="group" accessibilityLabel="Poll idea choices" style={styles.choiceList}>
-          {ideas.map((idea) => {
-            const checked = selectedIds.includes(idea.id);
-            const disabled = saving || (!checked && selectedIds.length >= 8);
-            return (
-              <Pressable
-                key={idea.id}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked, disabled }}
-                disabled={disabled}
-                onPress={() => toggle(idea.id)}
-                style={[
-                  styles.ideaChoice,
-                  {
-                    borderColor: checked ? theme.primary : theme.border,
-                    backgroundColor: checked ? theme.primarySoft : theme.background,
-                  },
-                ]}>
-                <View style={[
-                  styles.checkbox,
-                  {
-                    borderColor: checked ? theme.primary : theme.border,
-                    backgroundColor: checked ? theme.primary : 'transparent',
-                  },
-                ]}>
-                  {checked && <Icon name="check" size={12} color={theme.onPrimary} />}
-                </View>
-                <View style={styles.ideaChoiceText}>
-                  <ThemedText type="smallBold">{idea.title}</ThemedText>
-                  <ThemedText type="caption" themeColor="textSecondary">
-                    {idea.category}{idea.price ? ` · ${idea.price}` : ''}
-                  </ThemedText>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
-      <ThemedText type="caption" themeColor="textSecondary">
-        {selectedIds.length} selected · Voting closes in 3 days
-      </ThemedText>
-      {error && <ThemedText type="caption" themeColor="warning">{error}</ThemedText>}
-      <Button
-        label={saving ? 'Creating…' : 'Create poll'}
-        icon="vote"
-        disabled={!canPublish}
-        onPress={submit}
-      />
-    </View>
   );
 }
 

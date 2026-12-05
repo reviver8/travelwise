@@ -116,7 +116,7 @@ function EmptyDay({ day }: { day: ItineraryDay }) {
         No stops scheduled for this day. Once the organizer schedules a poll winner, it appears here.
       </ThemedText>
       <Button
-        label="Go to Decisions"
+        label="Go to Polls"
         icon="vote"
         variant="outline"
         size="small"
@@ -434,7 +434,7 @@ function TimelineItem({
               <ThemedText type="smallBold">Remove {item.title}?</ThemedText>
               <ThemedText type="caption" themeColor="textSecondary">
                 {item.sourcePollId
-                  ? 'The stop will be removed from the shared itinerary. The poll result will remain in Decisions.'
+                  ? 'The stop will be removed from the shared itinerary. The poll result will remain in Polls.'
                   : 'This removes the stop from the shared itinerary for everyone.'}
               </ThemedText>
               {!!removeError && (
@@ -532,7 +532,7 @@ function StopEditor({ item, onCancel }: { item: ItineraryItem; onCancel: () => v
       </ScrollView>
       <View style={styles.actions}>
         <TimeDropdown label="Start" value={start} options={withCurrent(START_TIMES, start)} disabled={saving} onChange={setStart} />
-        <TimeDropdown label="End" value={end} options={withCurrent(TIME_SLOTS, end)} disabled={saving} onChange={setEnd} />
+        <TimeDropdown label="End" value={end} options={withCurrent(TIME_SLOTS.filter((slot) => !start || slot.value > start), end)} disabled={saving} onChange={setEnd} />
       </View>
       {!valid && <ThemedText type="caption" themeColor="warning">End time must be after start time.</ThemedText>}
       {valid && !conflict && (

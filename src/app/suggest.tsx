@@ -279,6 +279,7 @@ export default function SuggestScreen() {
                 accessibilityLabel="Place name or location"
                 value={query}
                 onChangeText={changeQuery}
+                maxLength={120}
                 placeholder="Search for a place"
                 placeholderTextColor={theme.textSecondary}
                 autoCorrect={false}
