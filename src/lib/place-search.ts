@@ -142,10 +142,41 @@ export async function searchPlaces(
 
 const PLACE_LOOKUP_TIMEOUT_MS = 5000;
 
+const NAME_STOP_WORDS = new Set(['a', 'an', 'and', 'da', 'de', 'do', 'du', 'la', 'le', 'of', 'the']);
+const nameWords = (text: string) => new Set(
+  normalize(text).split(' ').filter((word) => word.length > 1 && !NAME_STOP_WORDS.has(word)),
+);
+
+/** True when one name's words are all in the other, so "Belem Tower" matches "Tower of Belem". */
+function namesAgree(a: Set<string>, b: Set<string>) {
+  if (!a.size || !b.size) return false;
+  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+  return [...small].every((word) => large.has(word));
+}
+
 /**
- * Best-effort coordinates for an idea saved without them. Prefers a result whose name matches
- * exactly, then the first result that has coordinates. Resolves undefined on no match, failure,
- * or after a short timeout, so saving is never blocked by the lookup.
+ * Pick the coordinates of the result whose name agrees with the idea's name, closest name first.
+ * Returns undefined rather than pinning an unrelated place that merely matched the search.
+ */
+export function pickPlaceCoordinates(name: string, results: PlaceSearchResult[]): Coordinates | undefined {
+  const wanted = nameWords(name);
+  const exact = normalize(name);
+  const candidates = results
+    .filter((result) => result.coordinates)
+    .flatMap((result) => {
+      const words = nameWords(result.name);
+      if (!namesAgree(wanted, words)) return [];
+      const exactMatch = normalize(result.name) === exact;
+      return [{ result, distance: exactMatch ? 0 : Math.abs(words.size - wanted.size) }];
+    })
+    .sort((a, b) => a.distance - b.distance);
+  return candidates[0]?.result.coordinates;
+}
+
+/**
+ * Best-effort coordinates for an idea saved without them. Only accepts a result whose name agrees
+ * with the idea name. Resolves undefined on no match, failure, or after a short timeout, so saving
+ * is never blocked by the lookup.
  */
 export async function findPlaceCoordinates(
   name: string,
@@ -163,11 +194,7 @@ export async function findPlaceCoordinates(
     }, PLACE_LOOKUP_TIMEOUT_MS);
   });
   const lookup = searchPlaces(query, destination, { signal: controller.signal })
-    .then((results) => {
-      const withCoordinates = results.filter((result) => result.coordinates);
-      const wanted = normalize(name);
-      return (withCoordinates.find((result) => normalize(result.name) === wanted) ?? withCoordinates[0])?.coordinates;
-    })
+    .then((results) => pickPlaceCoordinates(name, results))
     .catch(() => undefined);
   try {
     return await Promise.race([lookup, timeout]);
