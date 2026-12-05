@@ -28,7 +28,7 @@ export default function AppTabs() {
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="decisions">
-        <NativeTabs.Trigger.Label>Decisions</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Polls</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="checklist" md="how_to_vote" />
       </NativeTabs.Trigger>
 

@@ -26,7 +26,7 @@ export default function AppTabs() {
             <TabButton icon="idea">Ideas</TabButton>
           </TabTrigger>
           <TabTrigger name="decisions" href="/decisions" asChild>
-            <TabButton icon="vote">Decisions</TabButton>
+            <TabButton icon="vote">Polls</TabButton>
           </TabTrigger>
           <TabTrigger name="itinerary" href="/itinerary" asChild>
             <TabButton icon="calendar">Itinerary</TabButton>

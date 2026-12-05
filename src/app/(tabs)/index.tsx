@@ -50,6 +50,7 @@ export default function OverviewScreen() {
     members,
     ideas,
     polls,
+    votesByPoll,
     itinerary,
     joinTrip,
     switchTrip,
@@ -89,6 +90,7 @@ export default function OverviewScreen() {
   const startedPoll = polls.some((poll) => poll.createdBy === userId);
   const hasStop = itinerary.some((day) => day.items.length > 0);
   const openPoll = polls.find((poll) => isPollOpen(poll));
+  const votedOnPoll = polls.some((poll) => votesByPoll[poll.id]?.[userId] !== undefined);
   const checklist: ChecklistRowProps[] = [
     { label: '1. Add a place to visit', done: suggestedIdea, href: '/suggest' },
     { label: '2. Start a poll for the group', done: startedPoll, href: { pathname: '/decisions', params: { compose: '1' } } },
@@ -99,6 +101,11 @@ export default function OverviewScreen() {
       href: openPoll
         ? { pathname: '/decisions', params: { pollId: openPoll.id, compose: '0' } }
         : { pathname: '/decisions', params: { compose: '1' } },
+    },
+    {
+      label: '4. Vote on a poll',
+      done: votedOnPoll,
+      href: nextPoll ? { pathname: '/decisions', params: { pollId: nextPoll.id, compose: '0' } } : '/decisions',
     },
   ];
   // Render nothing until the trip has loaded; hide automatically once every row is done.
