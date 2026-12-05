@@ -35,6 +35,7 @@ type TripRow = {
 };
 type MemberRow = {
   role: Role;
+  joined_at?: string | null;
   profiles: { id: string; name: string; color: string } | null;
 };
 type IdeaRow = {
@@ -187,7 +188,7 @@ export async function fetchTripData(tripId: string, userId: string): Promise<Tri
     supabase.from('trips').select('*').eq('id', tripId).single(),
     supabase
       .from('trip_members')
-      .select('role, profiles(id, name, color)')
+      .select('role, joined_at, profiles(id, name, color)')
       .eq('trip_id', tripId)
       .order('joined_at'),
     supabase
@@ -223,7 +224,9 @@ export async function fetchTripData(tripId: string, userId: string): Promise<Tri
   };
 
   const members: Member[] = unwrap<MemberRow[]>(membersRes).flatMap((row) =>
-    row.profiles ? [{ ...row.profiles, role: row.role }] : []
+    row.profiles
+      ? [{ ...row.profiles, role: row.role, ...(row.joined_at ? { joinedAt: row.joined_at } : {}) }]
+      : []
   );
   const sampleDetails = trip.name === 'Tokyo & Kyoto 2027' && /\btokyo\b/i.test(trip.destination)
     ? SAMPLE_ITINERARY_DETAILS

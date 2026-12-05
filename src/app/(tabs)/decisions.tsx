@@ -13,7 +13,7 @@ import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTrip } from '@/context/trip-context';
-import { isPollOpen, timeUntil, type Idea, type Poll } from '@/data/trip';
+import { isPollOpen, type Idea, type Poll } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
 import { confirmAction } from '@/lib/alert';
 import { reinstatePoll } from '@/lib/trip-api';
@@ -25,8 +25,13 @@ export default function DecisionsScreen() {
   const { polls, votesByPoll } = trip;
   const [localPollId, setLocalPollId] = useState<string>();
   const composing = compose === '1';
-  const selectedId = pollId ?? localPollId ?? polls[0]?.id;
-  const poll = polls.find((entry) => entry.id === selectedId) ?? polls[0];
+  const [chipNow] = useState(() => Date.now());
+  const sortedPolls = useMemo(() => {
+    const rank = (entry: Poll) => (pollStatus(entry, chipNow) === 'Open' ? 0 : 1);
+    return [...polls].sort((a, b) => rank(a) - rank(b));
+  }, [polls, chipNow]);
+  const selectedId = pollId ?? localPollId ?? sortedPolls[0]?.id;
+  const poll = polls.find((entry) => entry.id === selectedId) ?? sortedPolls[0];
   const votes = poll ? votesByPoll[poll.id] ?? {} : {};
   const ideaById = useMemo(() => new Map(trip.ideas.map((idea) => [idea.id, idea])), [trip.ideas]);
   const linkedIdeaIds = useMemo(
@@ -62,8 +67,10 @@ export default function DecisionsScreen() {
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.pollTabs}>
-          {polls.map((entry) => {
+          {sortedPolls.map((entry) => {
             const active = entry.id === poll?.id;
+            const status = pollStatus(entry, chipNow);
+            const dotColor = status === 'Open' ? theme.primary : theme.textSecondary;
             return (
               <Pressable
                 key={entry.id}
@@ -72,13 +79,18 @@ export default function DecisionsScreen() {
                   router.setParams({ pollId: entry.id });
                 }}
                 accessibilityRole="button"
+                accessibilityLabel={`${chipLabel(entry)}, ${status}`}
                 accessibilityState={{ selected: active }}
                 style={[
                   styles.pollTab,
                   { backgroundColor: active ? theme.primary : theme.backgroundElement },
                 ]}>
+                <View style={[styles.statusDot, { backgroundColor: active ? theme.onPrimary : dotColor }]} />
                 <ThemedText type="caption" style={styles.bold}>
-                  {entry.question}
+                  {chipLabel(entry)}
+                </ThemedText>
+                <ThemedText type="caption" style={active ? undefined : { color: theme.textSecondary }}>
+                  {status}
                 </ThemedText>
               </Pressable>
             );
@@ -113,6 +125,52 @@ function plannedSlot(poll: Poll) {
     start: poll.plannedStart.slice(0, 5),
     end: poll.plannedEnd.slice(0, 5),
   };
+}
+
+// Exact close time, so the label never changes just because time passes.
+function formatDeadline(poll: Poll, now: number) {
+  const date = new Date(poll.closesAt);
+  if (date.getTime() > now) {
+    return `Closes ${date.toLocaleString(undefined, {
+      weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    }).replace(/, (\d{1,2}:\d{2})/, ' at $1')}`;
+  }
+  const at = date.toLocaleString(undefined, {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+  return `Closed ${at.replace(/, (\d{1,2}:\d{2})/, ' at $1')}`;
+}
+
+function pollStatus(poll: Poll, now: number): 'Open' | 'Resolved' | 'Cancelled' {
+  if (poll.cancelledAt) return 'Cancelled';
+  if (poll.resolvedAt) return 'Resolved';
+  return isPollOpen(poll, now) ? 'Open' : 'Resolved';
+}
+
+// Join only the subtitle parts that exist, so an empty category leaves no stray separator.
+function cleanSubtitle(subtitle?: string) {
+  return (subtitle ?? '').split('·').map((part) => part.trim()).filter(Boolean).join(' · ');
+}
+
+function truncate(text: string, max: number) {
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
+function winnerTitle(poll: Poll) {
+  if (poll.cancelledAt) return undefined;
+  return poll.options.find((option) => option.id === poll.winningOptionId && !option.isSkip)?.title;
+}
+
+function slotPrefix(poll: Poll) {
+  const slot = plannedSlot(poll);
+  return slot ? `Day ${slot.day} · ${slot.start}` : undefined;
+}
+
+function chipLabel(poll: Poll) {
+  const prefix = slotPrefix(poll);
+  const winner = winnerTitle(poll);
+  const text = winner ? `→ ${winner}` : poll.question;
+  return truncate(prefix ? `${prefix} ${text}` : winner ? `${poll.question} ${text}` : text, 44);
 }
 
 function EmptyPollCard({ title, caption }: { title: string; caption: string }) {
@@ -298,11 +356,20 @@ function PollView({
   const [end, setEnd] = useState(slot?.end ?? '');
   // Inline two-step confirmation for closing voting: first press asks, second press resolves.
   const [confirmingClose, setConfirmingClose] = useState<string>();
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
   }, [poll.id]);
   const open = isPollOpen(poll, now);
+  // Polls that are no longer open only count members who had joined by the time they ended.
+  const endedAt = open ? undefined : new Date(poll.resolvedAt ?? poll.closesAt).getTime();
+  const eligibleCount = endedAt === undefined
+    ? members.length
+    : members.filter((member) => {
+        const joined = member.joinedAt ? new Date(member.joinedAt).getTime() : NaN;
+        return Number.isNaN(joined) || joined <= endedAt;
+      }).length;
   const counts = poll.options.map((option) => ({
     option,
     voters: members.filter((member) => votes[member.id] === option.id),
@@ -400,11 +467,14 @@ function PollView({
         .finally(() => setSaving(false));
     });
   };
-  const requestCancellation = () => confirmPollAction(
-    'Cancel poll',
-    'Voting will end and its ideas can be used in new polls.',
-    cancelPoll
-  );
+  const requestCancellation = () => {
+    setConfirmingCancel(false);
+    setSaving(true);
+    setMessage(undefined);
+    void cancelPoll(poll.id)
+      .catch((error) => setMessage({ text: errorMessage(error), error: true }))
+      .finally(() => setSaving(false));
+  };
   const requestDeletion = () => confirmPollAction(
     'Delete poll',
     'This removes the poll for everyone in the trip. Confirmed itinerary stops will stay on the schedule.',
@@ -438,11 +508,11 @@ function PollView({
             icon="vote"
             tone={poll.resolvedAt ? 'primary' : open ? 'accent' : 'neutral'}
           />
-          {open && (
+          {!poll.resolvedAt && (
             <View style={styles.inline}>
               <Icon name="clock" size={12} color={theme.textSecondary} />
               <ThemedText type="mono" themeColor="textSecondary">
-                Closes in {timeUntil(poll.closesAt, now)}
+                {formatDeadline(poll, now)}
               </ThemedText>
             </View>
           )}
@@ -453,13 +523,18 @@ function PollView({
             Day {slot.day} · {slot.start} to {slot.end}
           </ThemedText>
         )}
+        {winnerTitle(poll) && (
+          <ThemedText type="smallBold" themeColor="primary">
+            {slotPrefix(poll) ? `${slotPrefix(poll)} → ` : 'Winner: '}{winnerTitle(poll)}
+          </ThemedText>
+        )}
         <View style={[styles.pollFooter, { borderTopColor: theme.border }]}>
           <View>
             <ThemedText type="caption" themeColor="textSecondary">Created by</ThemedText>
             <ThemedText type="caption" style={styles.bold}>{creator.name}</ThemedText>
           </View>
           <ThemedText type="mono" themeColor="primary" style={styles.pollProgress}>
-            {votedCount} of {members.length} voted
+            {votedCount} of {eligibleCount} voted
           </ThemedText>
         </View>
       </Card>
@@ -468,8 +543,8 @@ function PollView({
         {counts.map(({ option, voters }) => {
           const idea = option.ideaId ? ideaById.get(option.ideaId) : undefined;
           const won = poll.winningOptionId === option.id;
-          const percent = members.length
-            ? Math.round((voters.length / members.length) * 100)
+          const percent = eligibleCount
+            ? Math.round((voters.length / eligibleCount) * 100)
             : 0;
           const disabled = !open || !!poll.resolvedAt;
           return (
@@ -504,16 +579,18 @@ function PollView({
                   </View>
                 </View>
                 <ThemedText type="heading">{option.title}</ThemedText>
-                {!!option.subtitle && option.subtitle !== idea?.price && (
+                {!!cleanSubtitle(option.subtitle) && cleanSubtitle(option.subtitle) !== idea?.price && (
                   <ThemedText type="caption" themeColor="textSecondary">
-                    {option.subtitle}
+                    {cleanSubtitle(option.subtitle)}
                   </ThemedText>
                 )}
                 {idea && (
                   <ThemedText type="caption" themeColor="textSecondary">
-                    {idea.price}
-                    {idea.address ? ` · ${idea.address}` : ''}
-                    {idea.addedBy ? ` · Added by ${memberById(idea.addedBy).name}` : ''}
+                    {[
+                      idea.price,
+                      idea.address,
+                      idea.addedBy ? `Added by ${memberById(idea.addedBy).name}` : '',
+                    ].filter(Boolean).join(' · ')}
                   </ThemedText>
                 )}
                 <View style={styles.rowBetween}>
@@ -540,10 +617,17 @@ function PollView({
         <View style={styles.actions}>
           {open && (
             <Button
-              label={saving ? 'Saving…' : votes[userId] ? 'Change Vote' : 'Submit Vote'}
+              label={
+                saving
+                  ? 'Saving…'
+                  : votes[userId]
+                    ? selected === votes[userId] ? 'Your vote' : 'Change Vote'
+                    : 'Submit Vote'
+              }
               icon="vote"
               disabled={!selected || selected === votes[userId] || saving}
               onPress={submitVote}
+              style={styles.enabledLook}
             />
           )}
           {isOrganizer && (
@@ -661,7 +745,34 @@ function PollView({
                   {open ? 'A winner can be confirmed after the first vote.' : 'No votes were cast. Cancel this poll to make its ideas available again.'}
                 </ThemedText>
               )}
-              <Button label="Cancel Poll" variant="outline" disabled={saving} onPress={requestCancellation} />
+              {confirmingCancel ? (
+                <Card style={styles.confirmBox}>
+                  <ThemedText type="smallBold">Cancel this poll for everyone?</ThemedText>
+                  <View style={styles.confirmRow}>
+                    <Button
+                      label="Yes, cancel poll"
+                      icon="checkCircle"
+                      disabled={saving}
+                      onPress={requestCancellation}
+                      style={styles.flexButton}
+                    />
+                    <Button
+                      label="Keep poll"
+                      variant="outline"
+                      disabled={saving}
+                      onPress={() => setConfirmingCancel(false)}
+                      style={styles.flexButton}
+                    />
+                  </View>
+                </Card>
+              ) : (
+                <Button
+                  label="Cancel Poll"
+                  variant="outline"
+                  disabled={saving}
+                  onPress={() => setConfirmingCancel(true)}
+                />
+              )}
             </>
           )}
         </View>
@@ -713,8 +824,13 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.8 },
   centered: { textAlign: 'center' },
   empty: { alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.five },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
   pollTabs: { gap: Spacing.one, paddingBottom: Spacing.two },
   pollTab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one + 2,
+    minHeight: 44,
     borderRadius: Radius.pill,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
@@ -772,6 +888,7 @@ const styles = StyleSheet.create({
   },
   confirmBox: { gap: Spacing.two },
   confirmRow: { flexDirection: 'row', gap: Spacing.two },
+  enabledLook: { opacity: 1 },
   flexButton: { flex: 1 },
   timeFields: { flexDirection: 'row', gap: Spacing.two },
   resolved: { marginTop: Spacing.two },
