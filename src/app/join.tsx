@@ -1,5 +1,5 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { AccountForm } from '@/components/account-form';
@@ -10,6 +10,27 @@ import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { errorMessage, useTripState } from '@/context/trip-context';
 import { useTheme } from '@/hooks/use-theme';
+import { type InvitePreview, previewInvite } from '@/lib/trip-api';
+
+// Keyed by user and code so a stale result never shows for a different invite.
+type PreviewState = { key: string } & (
+  | { status: 'missing' }
+  | { status: 'ready'; trip: InvitePreview }
+);
+
+/** Formats an ISO calendar date (YYYY-MM-DD) for display without timezone drift. */
+function formatDate(value: string) {
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function dateRange(trip: InvitePreview) {
+  return trip.start_date === trip.end_date
+    ? formatDate(trip.start_date)
+    : `${formatDate(trip.start_date)} – ${formatDate(trip.end_date)}`;
+}
 
 export default function JoinTripScreen() {
   const theme = useTheme();
@@ -18,9 +39,31 @@ export default function JoinTripScreen() {
   const { joinTrip, status } = useTripState();
   const inviteCode = typeof code === 'string' ? code.trim().toUpperCase() : '';
   const valid = /^[A-Z0-9]{8}$/.test(inviteCode);
+  const userId = session?.user.id;
   const [joining, setJoining] = useState(false);
   const [joined, setJoined] = useState(false);
   const [error, setError] = useState<string>();
+  const [preview, setPreview] = useState<PreviewState>();
+  const previewKey = `${userId ?? ''}:${inviteCode}`;
+  const ready = valid && !loading && !!userId;
+  const current = preview?.key === previewKey ? preview : undefined;
+
+  // Runs before the early returns below so the hook order stays stable.
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    previewInvite(inviteCode).then(
+      (trip) => {
+        if (!cancelled) setPreview({ key: previewKey, status: 'ready', trip });
+      },
+      () => {
+        if (!cancelled) setPreview({ key: previewKey, status: 'missing' });
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, inviteCode, previewKey]);
 
   if (joined && status === 'ready') return <Redirect href="/" />;
   if (valid && !loading && !session) {
@@ -47,6 +90,54 @@ export default function JoinTripScreen() {
     }
   };
 
+  const trip = current?.status === 'ready' ? current.trip : undefined;
+
+  let body: ReactNode;
+  if (!valid) {
+    body = (
+      <ThemedText themeColor="textSecondary">
+        This invite link is incomplete. Ask the group to share it again.
+      </ThemedText>
+    );
+  } else if (current?.status === 'missing') {
+    body = (
+      <ThemedText themeColor="textSecondary">
+        No trip matches this invite code. Ask the group to share it again.
+      </ThemedText>
+    );
+  } else if (!trip) {
+    body = <ActivityIndicator color={theme.primary} />;
+  } else {
+    const memberLabel = `${trip.member_count} ${trip.member_count === 1 ? 'member' : 'members'}`;
+    body = (
+      <>
+        <View style={styles.summary}>
+          <ThemedText type="subtitle" accessibilityRole="header">{trip.trip_name}</ThemedText>
+          <ThemedText themeColor="textSecondary">{dateRange(trip)}</ThemedText>
+          <ThemedText themeColor="textSecondary">{memberLabel}</ThemedText>
+        </View>
+        {trip.is_member ? (
+          <>
+            <ThemedText>You&apos;re already in this trip.</ThemedText>
+            <Button label="Open trip" onPress={() => router.replace('/')} />
+          </>
+        ) : (
+          <>
+            <ThemedText themeColor="textSecondary">
+              Join this trip to see its ideas, decisions, and itinerary.
+            </ThemedText>
+            {error && (
+              <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">
+                {error}
+              </ThemedText>
+            )}
+            <Button label={joining ? 'Joining…' : 'Join Trip'} disabled={joining} onPress={join} />
+          </>
+        )}
+      </>
+    );
+  }
+
   return (
     <View style={[styles.page, { backgroundColor: theme.background }]}>
       <Card style={styles.card}>
@@ -55,18 +146,7 @@ export default function JoinTripScreen() {
         ) : (
           <>
             <ThemedText type="heading" accessibilityRole="header">Trip invitation</ThemedText>
-            <ThemedText themeColor="textSecondary">
-              {valid ? 'Join this trip to see its ideas, decisions, and itinerary.'
-                : 'This invite link is incomplete. Ask the group to share it again.'}
-            </ThemedText>
-            {error && (
-              <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">
-                {error}
-              </ThemedText>
-            )}
-            {valid && (
-              <Button label={joining ? 'Joining…' : 'Join Trip'} disabled={joining} onPress={join} />
-            )}
+            {body}
             <Button label="Open TravelWise" variant="outline" disabled={joining} onPress={openTravelWise} />
           </>
         )}
@@ -78,4 +158,5 @@ export default function JoinTripScreen() {
 const styles = StyleSheet.create({
   page: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.three },
   card: { width: '100%', maxWidth: 420, gap: Spacing.three },
+  summary: { gap: Spacing.one },
 });

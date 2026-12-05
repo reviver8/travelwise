@@ -516,3 +516,21 @@ export function subscribeToTrip(
     void supabase.removeChannel(channel);
   };
 }
+
+export type InvitePreview = {
+  trip_name: string;
+  start_date: string;
+  end_date: string;
+  member_count: number;
+  is_member: boolean;
+};
+
+/** Trip details for an invite code, shown before the user joins. Throws if no trip matches. */
+export async function previewInvite(inviteCode: string) {
+  const rows = unwrap<InvitePreview[]>(
+    await supabase.rpc('preview_invite', { p_invite_code: inviteCode })
+  );
+  const [preview] = rows;
+  if (!preview) throw new Error('No trip matches this invite code');
+  return preview;
+}
