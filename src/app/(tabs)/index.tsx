@@ -50,7 +50,6 @@ export default function OverviewScreen() {
     members,
     ideas,
     polls,
-    votesByPoll,
     itinerary,
     joinTrip,
     switchTrip,
@@ -88,20 +87,14 @@ export default function OverviewScreen() {
   // Each row reflects what this user did in the current trip.
   const suggestedIdea = ideas.some((idea) => idea.addedBy === userId);
   const startedPoll = polls.some((poll) => poll.createdBy === userId);
-  const votedOnPoll = polls.some((poll) => votesByPoll[poll.id]?.[userId] !== undefined);
   const hasStop = itinerary.some((day) => day.items.length > 0);
   const openPoll = polls.find((poll) => isPollOpen(poll));
   const checklist: ChecklistRowProps[] = [
-    { label: 'Suggest an idea', done: suggestedIdea, href: '/suggest' },
-    { label: 'Start a poll', done: startedPoll, href: { pathname: '/decisions', params: { compose: '1' } } },
-    {
-      label: 'Vote on a poll',
-      done: votedOnPoll,
-      href: nextPoll ? { pathname: '/decisions', params: { pollId: nextPoll.id, compose: '0' } } : '/decisions',
-    },
+    { label: '1. Add a place to visit', done: suggestedIdea, href: '/suggest' },
+    { label: '2. Start a poll for the group', done: startedPoll, href: { pathname: '/decisions', params: { compose: '1' } } },
     // Stops only come from a closed poll with a winning idea, so link to the poll that can still produce one.
     {
-      label: hasStop ? 'Add a stop to the itinerary' : 'Schedule a stop with a poll',
+      label: '3. Put the winner on the schedule',
       done: hasStop,
       href: openPoll
         ? { pathname: '/decisions', params: { pollId: openPoll.id, compose: '0' } }
@@ -112,8 +105,14 @@ export default function OverviewScreen() {
   const checklistOpen =
     status === 'ready' && !checklistHidden && checklist.some((row) => !row.done);
 
-  const invite = async () => {
-    const link = getInviteLink(trip.inviteCode);
+  // Invite shows the link in the card; the Copy link button does the copying.
+  const invite = () => {
+    setInviteStatus({ tripId: trip.id, text: '', link: getInviteLink(trip.inviteCode) });
+  };
+
+  const copyInvite = async () => {
+    if (!inviteStatus) return;
+    const { link } = inviteStatus;
     try {
       if (Platform.OS === 'web') {
         await navigator.clipboard.writeText(link);
@@ -257,6 +256,11 @@ export default function OverviewScreen() {
           </View>
         </View>
       </Card>
+      {status === 'ready' && (
+        <ThemedText type="caption" themeColor="textSecondary">
+          Anyone with the invite code can join. Everyone can suggest places and vote. The organizer starts the schedule from the winning poll.
+        </ThemedText>
+      )}
 
       {checklistOpen && (
         <Card style={styles.checklist}>
@@ -266,7 +270,7 @@ export default function OverviewScreen() {
             </ThemedText>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Hide get started checklist"
+              accessibilityLabel="Dismiss get started checklist"
               hitSlop={8}
               onPress={() => {
                 writeChecklistHidden(checklistKey);
@@ -274,7 +278,7 @@ export default function OverviewScreen() {
               }}
               style={({ pressed }) => [styles.minTarget, pressed && styles.pressed]}>
               <ThemedText type="caption" themeColor="primary" style={styles.bold}>
-                Hide
+                Dismiss checklist
               </ThemedText>
             </Pressable>
           </View>
@@ -371,9 +375,19 @@ export default function OverviewScreen() {
         {memberError && <ThemedText type="caption" themeColor="warning">{memberError}</ThemedText>}
       </Card>
       {inviteStatus?.tripId === trip.id && (
-        <Card>
-          <ThemedText type="caption" accessibilityLiveRegion="polite">{inviteStatus.text}</ThemedText>
-          <ThemedText type="caption" themeColor="primary" selectable>{inviteStatus.link}</ThemedText>
+        <Card style={styles.inviteCard}>
+          <ThemedText type="smallBold">Invite link</ThemedText>
+          <View style={styles.inviteRow}>
+            <ThemedText type="caption" themeColor="primary" selectable style={styles.flex}>
+              {inviteStatus.link}
+            </ThemedText>
+            <Button label="Copy link" variant="outline" size="small" onPress={copyInvite} style={styles.touch44} />
+          </View>
+          {inviteStatus.text !== '' && (
+            <ThemedText type="caption" themeColor="textSecondary" accessibilityLiveRegion="polite">
+              {inviteStatus.text}
+            </ThemedText>
+          )}
         </Card>
       )}
       {showJoin ? (
@@ -401,14 +415,7 @@ export default function OverviewScreen() {
         />
       )}
 
-      <SectionHeader
-        title="Plan Your Trip"
-        trailing={
-          <ThemedText type="caption" themeColor="textSecondary">
-            Next Actions
-          </ThemedText>
-        }
-      />
+      <SectionHeader title="Next steps" />
       <View style={styles.actions}>
         <ActionRow
           href={ideas.length ? '/ideas' : '/suggest'}
@@ -418,17 +425,28 @@ export default function OverviewScreen() {
           badgeTone="accent"
           subtitle="Browse and suggest activities"
         />
-        <ActionRow
-          href={{
-            pathname: '/decisions',
-            params: nextPoll ? { pollId: nextPoll.id, compose: '0' } : ideasReady >= 2 ? { compose: '1' } : {},
-          }}
-          icon="vote"
-          title={!nextPoll && ideasReady >= 2 ? 'Create a poll' : 'Decisions'}
-          badge={openVotes ? `${openVotes} open ${openVotes === 1 ? 'poll' : 'polls'}` : 'No open polls'}
-          badgeTone={openVotes ? 'warning' : 'primary'}
-          subtitle={nextPoll ? 'Vote or review the result' : 'Turn ideas into a group decision'}
-        />
+        {openVotes ? (
+          <ActionRow
+            href={{
+              pathname: '/decisions',
+              params: nextPoll ? { pollId: nextPoll.id, compose: '0' } : ideasReady >= 2 ? { compose: '1' } : {},
+            }}
+            icon="vote"
+            title={!nextPoll && ideasReady >= 2 ? 'Create a poll' : 'Decisions'}
+            badge={`${openVotes} open ${openVotes === 1 ? 'poll' : 'polls'}`}
+            badgeTone="warning"
+            subtitle={nextPoll ? 'Vote or review the result' : 'Turn ideas into a group decision'}
+          />
+        ) : (
+          <ActionRow
+            href="/ideas"
+            icon="vote"
+            title="Start the next poll from Ideas"
+            badge="Next step"
+            badgeTone="primary"
+            subtitle="Pick ideas to put to the group"
+          />
+        )}
         <ActionRow
           href={{ pathname: '/itinerary', params: { day: String(featuredDay.day) } }}
           icon="calendar"
@@ -668,6 +686,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.one,
     minHeight: 44,
+  },
+  inviteCard: {
+    gap: Spacing.two,
+  },
+  inviteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
   },
   membersCard: {
     flexDirection: 'row',
