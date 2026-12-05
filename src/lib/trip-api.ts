@@ -546,3 +546,8 @@ export async function listMyTrips() {
 export async function reinstatePoll(pollId: string) {
   unwrap(await supabase.rpc('reinstate_poll', { p_poll_id: pollId }));
 }
+
+/** Removes a member from the trip. Organizers only. The member's ideas, polls, and votes stay. */
+export async function removeTripMember(tripId: string, userId: string) {
+  unwrap(await supabase.rpc('remove_trip_member', { p_trip_id: tripId, p_user_id: userId }));
+}
