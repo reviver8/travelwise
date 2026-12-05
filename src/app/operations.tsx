@@ -24,12 +24,11 @@ const labels = {
 type EventType = keyof typeof labels;
 type Activity = {
   counts: Record<EventType, number>;
-  recent: { id: string; event_type: string; occurred_at: string }[];
+  recent: { id: string; event_type: string; subject: string | null; occurred_at: string }[];
   tracking_started_at: string;
 };
 
-// Activity rows carry no item names (the RPC returns only id, event_type and occurred_at),
-// so each row is labelled by what happened.
+// Each row is labelled by what happened, and names the idea, poll, or stop when the database recorded one.
 const rowLabels: Record<EventType, string> = {
   member_joined: 'Member joined',
   idea_added: 'Idea added',
@@ -179,7 +178,7 @@ function TripOperations() {
             <Card style={styles.events}>
               {activity.recent.length === 0 ? <ThemedText themeColor="textSecondary">No activity recorded yet. New trip actions will appear here.</ThemedText> : activity.recent.map((event) => (
                 <View key={event.id} style={[styles.event, { borderBottomColor: theme.border }]}>
-                  <ThemedText type="smallBold">{eventLabel(event.event_type)}</ThemedText>
+                  <ThemedText type="smallBold">{event.subject ? `${eventLabel(event.event_type)}: ${event.subject}` : eventLabel(event.event_type)}</ThemedText>
                   <ThemedText type="caption" themeColor="textSecondary">{dateLabel(event.occurred_at)}</ThemedText>
                 </View>
               ))}
