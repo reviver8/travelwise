@@ -75,6 +75,7 @@ export default function OverviewScreen() {
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string>();
   // A removal starts as a confirmation on one member's row. Only "Yes, remove" sends the request.
+  const [membersOpen, setMembersOpen] = useState(true);
   const [removal, setRemoval] = useState<{ tripId: string; memberId: string; removing: boolean }>();
   const [memberError, setMemberError] = useState<string>();
   const { days, nights } = tripLength(trip);
@@ -299,16 +300,28 @@ export default function OverviewScreen() {
         title="Trip Members"
         badge={<Badge label={String(members.length)} />}
         trailing={
-          <Pressable
-            accessibilityRole="button"
-            onPress={invite}
-            hitSlop={8}
-            style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
-            <Icon name="invite" size={13} color={theme.primary} />
-            <ThemedText type="caption" themeColor="primary" style={styles.bold}>
-              Invite
-            </ThemedText>
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: membersOpen }}
+              onPress={() => setMembersOpen((open) => !open)}
+              hitSlop={8}
+              style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+              <ThemedText type="caption" themeColor="primary" style={styles.bold}>
+                {membersOpen ? 'Hide members' : 'Show members'}
+              </ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={invite}
+              hitSlop={8}
+              style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+              <Icon name="invite" size={13} color={theme.primary} />
+              <ThemedText type="caption" themeColor="primary" style={styles.bold}>
+                Invite
+              </ThemedText>
+            </Pressable>
+          </View>
         }
       />
       <Card style={styles.membersCard}>
@@ -324,6 +337,7 @@ export default function OverviewScreen() {
           </ThemedText>
         </View>
       </Card>
+      {membersOpen && (
       <Card style={styles.memberList}>
         {members.map((member) => {
           const isOrganizerRow = member.role === 'organizer';
@@ -381,6 +395,7 @@ export default function OverviewScreen() {
         })}
         {memberError && <ThemedText type="caption" themeColor="warning">{memberError}</ThemedText>}
       </Card>
+      )}
       {inviteStatus?.tripId === trip.id && (
         <Card style={styles.inviteCard}>
           <ThemedText type="smallBold">Invite link</ThemedText>
@@ -688,6 +703,7 @@ const styles = StyleSheet.create({
     gap: Spacing.one + 2,
     marginTop: Spacing.one,
   },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   link: {
     flexDirection: 'row',
     alignItems: 'center',
