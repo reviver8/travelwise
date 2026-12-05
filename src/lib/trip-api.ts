@@ -516,3 +516,10 @@ export function subscribeToTrip(
     void supabase.removeChannel(channel);
   };
 }
+
+/** Id and name of every trip the signed-in user belongs to. Row level security limits the rows. */
+export async function listMyTrips() {
+  return unwrap<{ id: string; name: string }[]>(
+    await supabase.from('trips').select('id, name').order('name')
+  );
+}

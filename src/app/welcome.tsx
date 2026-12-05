@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,6 +13,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { errorMessage, useTripState } from '@/context/trip-context';
 import { useTheme } from '@/hooks/use-theme';
+import { listMyTrips } from '@/lib/trip-api';
 
 /** Shown to signed-in users who are not in a trip yet. */
 export default function WelcomeScreen() {
@@ -22,6 +24,22 @@ export default function WelcomeScreen() {
   const [inviteCode, setInviteCode] = useState('');
   const [busy, setBusy] = useState<'demo' | 'join'>();
   const [error, setError] = useState<string>();
+  const [hasTrips, setHasTrips] = useState(false);
+
+  // The trip list in context is empty while this screen shows, so ask for the user's trips directly.
+  useEffect(() => {
+    let active = true;
+    listMyTrips()
+      .then((rows) => {
+        if (active) setHasTrips(rows.length > 0);
+      })
+      .catch(() => {
+        // The My Trips button is optional; leave it hidden if the lookup fails.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // On success the trip loads and the router switches to the tabs.
   const run = async (kind: 'demo' | 'join', action: () => Promise<void>) => {
@@ -53,6 +71,10 @@ export default function WelcomeScreen() {
           <ThemedText type="small" themeColor="textSecondary">
             Signed in as {session?.user.email}. Create a trip or join your group.
           </ThemedText>
+
+          {hasTrips && (
+            <Button label="My trips" variant="outline" onPress={() => router.push('/trips')} />
+          )}
 
           <CreateTripForm />
 
