@@ -28,8 +28,18 @@ type Activity = {
   tracking_started_at: string;
 };
 
+// Activity rows carry no item names (the RPC returns only id, event_type and occurred_at),
+// so each row is labelled by what happened.
+const rowLabels: Record<EventType, string> = {
+  member_joined: 'Member joined',
+  idea_added: 'Idea added',
+  poll_created: 'Poll created',
+  vote_cast: 'Vote cast',
+  stop_scheduled: 'Stop scheduled',
+};
+
 function eventLabel(type: string) {
-  return labels[type as EventType] ?? type.replace(/_/g, ' ');
+  return rowLabels[type as EventType] ?? type.replace(/_/g, ' ');
 }
 
 function dateLabel(value: string) {
