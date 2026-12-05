@@ -39,7 +39,7 @@ export default function IdeasScreen() {
   const pollOpen = pollOpenLocal || params.compose === 'poll';
   const setPollOpen = (open: boolean) => {
     setPollOpenLocal(open);
-    if (!open && params.compose) router.setParams({ compose: '' });
+    if (!open && params.compose) router.setParams({ compose: undefined });
   };
   const linkedIdeaIds = new Set(
     polls.filter((poll) => !poll.resolvedAt).flatMap((poll) => poll.options.map((option) => option.ideaId))

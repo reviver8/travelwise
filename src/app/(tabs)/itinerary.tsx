@@ -531,7 +531,14 @@ function StopEditor({ item, onCancel }: { item: ItineraryItem; onCancel: () => v
         ))}
       </ScrollView>
       <View style={styles.actions}>
-        <TimeDropdown label="Start" value={start} options={withCurrent(START_TIMES, start)} disabled={saving} onChange={setStart} />
+        <TimeDropdown label="Start" value={start} options={withCurrent(START_TIMES, start)} disabled={saving} onChange={(value) => {
+          setStart(value);
+          // Keep the end valid: when the start moves past it, push the end to the next half hour after the start.
+          if (value && end && end <= value) {
+            const next = TIME_SLOTS.find((slot) => slot.value > value);
+            if (next) setEnd(next.value);
+          }
+        }} />
         <TimeDropdown label="End" value={end} options={withCurrent(TIME_SLOTS.filter((slot) => !start || slot.value > start), end)} disabled={saving} onChange={setEnd} />
       </View>
       {!valid && <ThemedText type="caption" themeColor="warning">End time must be after start time.</ThemedText>}

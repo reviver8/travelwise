@@ -191,7 +191,7 @@ export default function JoinTripScreen() {
               <ThemedText>Your account is ready. Join {trip.trip_name} below.</ThemedText>
             )}
             <ThemedText themeColor="textSecondary">
-              Join this trip to see its ideas, decisions, and itinerary.
+              Join this trip to see its ideas, polls, and itinerary.
             </ThemedText>
             {error && (
               <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">
