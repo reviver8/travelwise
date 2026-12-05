@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Icon, type IconName } from '@/components/icon';
+import { CATEGORY_ICON, Icon } from '@/components/icon';
 import { PageTransition } from '@/components/page-transition';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar } from '@/components/ui/avatar';
@@ -13,36 +13,41 @@ import { Card } from '@/components/ui/card';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTrip } from '@/context/trip-context';
 import {
+  IDEA_CATEGORIES,
+  type IdeaCategory,
   SUGGEST_TAG_CATEGORY,
-  type SuggestTag,
 } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
 import { getLocalPlaceSuggestions, searchPlaces, type PlaceSearchResult } from '@/lib/place-search';
 
 const NOTE_LIMIT = 280;
+const CURRENCY_SYMBOL = /^[¥$€£]\s*|\s*[¥$€£]$/g;
 
-const TAGS: { value: SuggestTag; icon: IconName }[] = [
-  { value: 'Food', icon: 'food' },
-  { value: 'Sightseeing', icon: 'camera' },
-  { value: 'Fun & Night', icon: 'entertainment' },
-  { value: 'Shopping', icon: 'shopping' },
-];
+/** Empty is allowed (cost is optional). Otherwise the amount must be a non-negative number. */
+function isValidCost(text: string) {
+  const amount = text.trim().replace(CURRENCY_SYMBOL, '').replace(/,/g, '').trim();
+  return amount === '' || /^\d+(\.\d+)?$/.test(amount);
+}
+
+const normalizeName = (text: string) => text.trim().toLowerCase();
 
 export default function SuggestScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { addIdea, trip, me, isOrganizer } = useTrip();
+  const { addIdea, ideas, trip, me, isOrganizer } = useTrip();
   const [query, setQuery] = useState('');
-  const [tag, setTag] = useState<SuggestTag>('Sightseeing');
+  const [category, setCategory] = useState<IdeaCategory>();
   const [address, setAddress] = useState('');
   const [cost, setCost] = useState('');
   const [selectedPlace, setSelectedPlace] = useState<PlaceSearchResult>();
   const [remoteResults, setRemoteResults] = useState<PlaceSearchResult[]>([]);
   const [searchStatus, setSearchStatus] = useState<'idle' | 'searching' | 'done' | 'unavailable'>('idle');
-  const edited = useRef({ address: false, cost: false, tag: false });
+  const edited = useRef({ address: false, cost: false, category: false });
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const [duplicateName, setDuplicateName] = useState<string>();
+  const costValid = isValidCost(cost);
 
   const title = query.trim();
   const localResults = selectedPlace ? [] : getLocalPlaceSuggestions(title, trip.destination);
@@ -84,12 +89,13 @@ export default function SuggestScreen() {
   const changeQuery = (value: string) => {
     setQuery(value);
     setRemoteResults([]);
+    setDuplicateName(undefined);
     setSearchStatus(value.trim().length >= 2 ? 'searching' : 'idle');
     if (selectedPlace && value !== selectedPlace.name) {
       setSelectedPlace(undefined);
       if (!edited.current.address) setAddress('');
       if (!edited.current.cost) setCost('');
-      if (!edited.current.tag) setTag('Sightseeing');
+      if (!edited.current.category) setCategory(undefined);
     }
   };
 
@@ -98,19 +104,28 @@ export default function SuggestScreen() {
     setQuery(place.name);
     setRemoteResults([]);
     setSearchStatus('idle');
+    setDuplicateName(undefined);
     if (!edited.current.address) setAddress(place.address);
-    if (!edited.current.cost) setCost(place.price ?? '');
-    if (!edited.current.tag) setTag(place.tag ?? 'Sightseeing');
+    if (!edited.current.cost) setCost(place.price && isValidCost(place.price) ? place.price : '');
+    if (!edited.current.category && place.tag) setCategory(SUGGEST_TAG_CATEGORY[place.tag]);
   };
 
-  const submit = async () => {
-    if (!title || saving) return;
+  const save = async (allowDuplicate: boolean) => {
+    if (!title || !category || saving || !costValid) return;
+    if (!allowDuplicate) {
+      const existing = ideas.find((idea) => normalizeName(idea.title) === normalizeName(title));
+      if (existing) {
+        setDuplicateName(existing.title);
+        return;
+      }
+    }
+    setDuplicateName(undefined);
     setSaving(true);
     setError(undefined);
     try {
       await addIdea({
         title,
-        category: SUGGEST_TAG_CATEGORY[tag],
+        category,
         address: address.trim(),
         price: cost.trim(),
         description: note.trim(),
@@ -176,6 +191,11 @@ export default function SuggestScreen() {
                 style={[styles.inputText, { color: theme.text }]}
               />
             </View>
+            {!title && (
+              <ThemedText type="caption" themeColor="textSecondary">
+                Name the place to enable Add to Ideas.
+              </ThemedText>
+            )}
             {!selectedPlace && (suggestions.length > 0 || !!title) && (
               <View style={styles.suggestions}>
                 {!title && (
@@ -245,15 +265,15 @@ export default function SuggestScreen() {
               Category Tag
             </ThemedText>
             <View style={styles.tags}>
-              {TAGS.map((item) => {
-                const selected = item.value === tag;
+              {IDEA_CATEGORIES.map((item) => {
+                const selected = item === category;
                 const color = selected ? theme.onPrimary : theme.text;
                 return (
                   <Pressable
-                    key={item.value}
+                    key={item}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
-                    onPress={() => { edited.current.tag = true; setTag(item.value); }}
+                    onPress={() => { edited.current.category = true; setCategory(item); }}
                     style={[
                       styles.tag,
                       {
@@ -261,14 +281,19 @@ export default function SuggestScreen() {
                         borderColor: selected ? theme.primary : theme.border,
                       },
                     ]}>
-                    <Icon name={item.icon} size={16} color={color} />
+                    <Icon name={CATEGORY_ICON[item]} size={16} color={color} />
                     <ThemedText type="caption" style={[styles.bold, { color }]} numberOfLines={1}>
-                      {item.value}
+                      {item}
                     </ThemedText>
                   </Pressable>
                 );
               })}
             </View>
+            {!category && (
+              <ThemedText type="caption" themeColor="textSecondary">
+                Choose a category so this idea appears in the right filter.
+              </ThemedText>
+            )}
           </View>
 
           <View style={styles.field}>
@@ -282,11 +307,16 @@ export default function SuggestScreen() {
                 accessibilityLabel="Estimated cost"
                 value={cost}
                 onChangeText={(value) => { edited.current.cost = true; setCost(value); }}
-                placeholder="e.g. ¥2,000 or Free"
+                placeholder="Cost, for example 20"
                 placeholderTextColor={theme.textSecondary}
                 style={[styles.inputText, { color: theme.text }]}
               />
             </View>
+            {!costValid && (
+              <ThemedText type="caption" themeColor="warning">
+                Enter the cost as a number, for example 20.
+              </ThemedText>
+            )}
           </View>
 
           <View style={styles.field}>
@@ -337,21 +367,44 @@ export default function SuggestScreen() {
             {error}
           </ThemedText>
         )}
-        <View style={styles.footerInner}>
-          <Button
-            label="Cancel"
-            variant="secondary"
-            onPress={() => router.back()}
-            style={styles.cancel}
-          />
-          <Button
-            label={saving ? 'Saving…' : 'Add to Ideas'}
-            icon="plusCircle"
-            disabled={!title || saving}
-            onPress={submit}
-            style={styles.submit}
-          />
-        </View>
+        {duplicateName ? (
+          <>
+            <ThemedText type="caption" themeColor="warning" style={styles.footerError}>
+              {`Already suggested: ${duplicateName}.`}
+            </ThemedText>
+            <View style={styles.footerInner}>
+              <Button
+                label="View existing"
+                variant="secondary"
+                onPress={() => router.back()}
+                style={styles.cancel}
+              />
+              <Button
+                label="Add anyway"
+                icon="plusCircle"
+                disabled={saving}
+                onPress={() => save(true)}
+                style={styles.submit}
+              />
+            </View>
+          </>
+        ) : (
+          <View style={styles.footerInner}>
+            <Button
+              label="Cancel"
+              variant="secondary"
+              onPress={() => router.back()}
+              style={styles.cancel}
+            />
+            <Button
+              label={saving ? 'Saving…' : 'Add to Ideas'}
+              icon="plusCircle"
+              disabled={!title || !category || saving}
+              onPress={() => save(false)}
+              style={styles.submit}
+            />
+          </View>
+        )}
       </View>
     </PageTransition>
   );
@@ -431,10 +484,12 @@ const styles = StyleSheet.create({
   placeCard: { padding: Spacing.three, gap: Spacing.one },
   tags: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: Spacing.two,
   },
   tag: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: '30%',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.one,
