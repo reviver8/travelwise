@@ -171,6 +171,13 @@ export default function IdeasScreen() {
   );
 }
 
+// Same check as IdeasMap uses to decide whether an idea gets a pin.
+function hasMapCoordinates(idea: Idea) {
+  const coordinates = idea.coordinates;
+  return !!coordinates && Number.isFinite(coordinates.latitude) && Number.isFinite(coordinates.longitude)
+    && Math.abs(coordinates.latitude) <= 90 && Math.abs(coordinates.longitude) <= 180;
+}
+
 function IdeaCard({
   idea,
   polls,
@@ -185,6 +192,11 @@ function IdeaCard({
   const theme = useTheme();
   const { toggleLike, memberById } = useTrip();
   const author = memberById(idea.addedBy);
+  const mapNote = hasMapCoordinates(idea)
+    ? null
+    : idea.address
+      ? 'Not on the map yet. We could not find this place.'
+      : 'Not on the map yet. Add an address to place it.';
   const relatedPoll = polls.find((poll) =>
     poll.options.some((option) => option.ideaId === idea.id)
   );
@@ -225,6 +237,11 @@ function IdeaCard({
       <ThemedText type="caption" themeColor="textSecondary">
         {idea.address || 'Address not provided'}
       </ThemedText>
+      {mapNote && (
+        <ThemedText type="caption" themeColor="textSecondary">
+          {mapNote}
+        </ThemedText>
+      )}
 
       <View style={styles.addedBy}>
         <Avatar member={author} size={18} />
