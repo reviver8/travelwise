@@ -18,6 +18,7 @@ import { formatTripDates, isPollOpen, summarizeDay, tripLength } from '@/data/tr
 import { useTheme } from '@/hooks/use-theme';
 import { confirmAction, showError } from '@/lib/alert';
 import { getInviteLink } from '@/lib/invite-link';
+import { removeTripMember } from '@/lib/trip-api';
 
 // v2 is keyed by user and trip. The v1 key is left untouched and no longer read.
 const CHECKLIST_HIDDEN_KEY = 'travelwise.checklistHidden.v2';
@@ -53,6 +54,7 @@ export default function OverviewScreen() {
     itinerary,
     joinTrip,
     switchTrip,
+    refresh,
     isOrganizer,
     userId,
   } = useTrip();
@@ -72,6 +74,9 @@ export default function OverviewScreen() {
   const [code, setCode] = useState('');
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string>();
+  // A removal starts as a confirmation on one member's row. Only "Yes, remove" sends the request.
+  const [removal, setRemoval] = useState<{ tripId: string; memberId: string; removing: boolean }>();
+  const [memberError, setMemberError] = useState<string>();
   const { days, nights } = tripLength(trip);
   const organizer = members.find((member) => member.role === 'organizer');
   const openVotes = polls.filter((poll) => isPollOpen(poll)).length;
@@ -112,6 +117,19 @@ export default function OverviewScreen() {
       }
     } catch {
       setInviteStatus({ tripId: trip.id, text: 'Select and copy the invite link.', link });
+    }
+  };
+
+  const removeMember = async (memberId: string) => {
+    setRemoval({ tripId: trip.id, memberId, removing: true });
+    setMemberError(undefined);
+    try {
+      await removeTripMember(trip.id, memberId);
+      await refresh();
+    } catch (error) {
+      setMemberError(errorMessage(error));
+    } finally {
+      setRemoval(undefined);
     }
   };
 
@@ -286,6 +304,63 @@ export default function OverviewScreen() {
             Invite code: {trip.inviteCode}
           </ThemedText>
         </View>
+      </Card>
+      <Card style={styles.memberList}>
+        {members.map((member) => {
+          const isOrganizerRow = member.role === 'organizer';
+          const isMe = member.id === userId;
+          const confirming = removal?.tripId === trip.id && removal.memberId === member.id;
+          const canRemove = isOrganizer && !isOrganizerRow && !isMe;
+          return (
+            <View key={member.id} style={styles.memberRow}>
+              <View style={styles.memberLine}>
+                <ThemedText type="smallBold" style={styles.flex} numberOfLines={1}>
+                  {member.name}
+                  {isMe ? ' (you)' : ''}
+                </ThemedText>
+                {isOrganizerRow && <Badge label="Organizer" tone="primary" />}
+                {canRemove && !confirming && (
+                  <Button
+                    label="Remove"
+                    variant="outline"
+                    size="small"
+                    onPress={() => {
+                      setMemberError(undefined);
+                      setRemoval({ tripId: trip.id, memberId: member.id, removing: false });
+                    }}
+                    style={styles.touch44}
+                  />
+                )}
+              </View>
+              {confirming && (
+                <View style={styles.memberConfirm}>
+                  <ThemedText type="caption" themeColor="textSecondary">
+                    Remove {member.name} from this trip? They can rejoin with the invite code.
+                  </ThemedText>
+                  <View style={styles.memberActions}>
+                    <Button
+                      label={removal.removing ? 'Removing…' : 'Yes, remove'}
+                      variant="primary"
+                      size="small"
+                      disabled={removal.removing}
+                      onPress={() => void removeMember(member.id)}
+                      style={[styles.touch44, styles.flex]}
+                    />
+                    <Button
+                      label="Cancel"
+                      variant="outline"
+                      size="small"
+                      disabled={removal.removing}
+                      onPress={() => setRemoval(undefined)}
+                      style={[styles.touch44, styles.flex]}
+                    />
+                  </View>
+                </View>
+              )}
+            </View>
+          );
+        })}
+        {memberError && <ThemedText type="caption" themeColor="warning">{memberError}</ThemedText>}
       </Card>
       {inviteStatus?.tripId === trip.id && (
         <Card>
@@ -596,6 +671,26 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: Spacing.one,
     flexShrink: 1,
+  },
+  memberList: {
+    gap: Spacing.one,
+  },
+  memberRow: {
+    gap: Spacing.one,
+  },
+  memberLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    minHeight: 44,
+  },
+  memberConfirm: {
+    gap: Spacing.two,
+    paddingBottom: Spacing.one,
+  },
+  memberActions: {
+    flexDirection: 'row',
+    gap: Spacing.two,
   },
   actions: {
     gap: Spacing.two,
