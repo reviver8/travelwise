@@ -6,12 +6,58 @@ import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Radius, Spacing } from '@/constants/theme';
-import { errorMessage } from '@/context/trip-context';
+import { errorMessage, useTrip } from '@/context/trip-context';
 import type { Idea } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
 
 const MAX_OPTIONS = 8;
 const MIN_OPTIONS = 2;
+/** Open time is offered between 08:00 and 22:00, in minutes after midnight. */
+const DAY_START = 8 * 60;
+const DAY_END = 22 * 60;
+const SLOT = 30;
+/** Open gaps are split into windows of at most one hour, aligned to 30 minutes. */
+const MAX_WINDOW = 60;
+
+type OpenWindow = { start: number; end: number };
+type TemplateId = 'visit' | 'eat' | 'do' | 'add';
+type Template = {
+  id: TemplateId;
+  needsDay: boolean;
+  needsWindow: boolean;
+  build: (day: number | null, slot: OpenWindow | null) => string;
+};
+
+const dayText = (day: number | null) => (day === null ? '___' : String(day));
+const startText = (slot: OpenWindow | null) => (slot ? clock(slot.start) : '___');
+
+const TEMPLATES: Template[] = [
+  {
+    id: 'visit',
+    needsDay: true,
+    needsWindow: false,
+    build: (day) => `Which place should we visit on Day ${dayText(day)}?`,
+  },
+  {
+    id: 'eat',
+    needsDay: true,
+    needsWindow: true,
+    build: (day, slot) => `Where should we eat on Day ${dayText(day)} at ${startText(slot)}?`,
+  },
+  {
+    id: 'do',
+    needsDay: true,
+    needsWindow: true,
+    build: (day, slot) =>
+      `What should we do on Day ${dayText(day)} from ${startText(slot)} to ${slot ? clock(slot.end) : '___'}?`,
+  },
+  {
+    id: 'add',
+    needsDay: false,
+    needsWindow: false,
+    build: () => 'Which idea should we add to the trip?',
+  },
+];
 
 type PollFormProps = {
   /** The idea the poll starts from. It is preselected and named in the suggested question. */
@@ -24,12 +70,18 @@ type PollFormProps = {
 };
 
 /**
- * Bottom sheet for starting a poll from an idea. Options are picked from large
- * place cards, never typed. Nothing is saved until the "Create Poll" button is pressed.
+ * Bottom sheet for starting a poll from an idea. The day and open time come from the trip's
+ * itinerary, the question is built from a template, and options are picked from large place
+ * cards, never typed. Nothing is saved until the "Create Poll" button is pressed.
  */
 export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollFormProps) {
   const theme = useTheme();
-  const [question, setQuestion] = useState(`Should we add ${idea.title}?`);
+  const { itinerary } = useTrip();
+  const [dayNumber, setDayNumber] = useState<number | null>(null);
+  const [slot, setSlot] = useState<OpenWindow | null>(null);
+  const [templateId, setTemplateId] = useState<TemplateId | null>(null);
+  // null means the question follows the template. Any typed text takes over until a template is tapped.
+  const [customQuestion, setCustomQuestion] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([idea.id]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -43,17 +95,55 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
   const shownIds = new Set(shownIdeas.map((entry) => entry.id));
   const choices = selected.filter((id) => shownIds.has(id));
 
+  const selectedDay = itinerary.find((day) => day.day === dayNumber);
+  const dayStops = [...(selectedDay?.items ?? [])].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const openSlots = selectedDay ? openWindows(dayStops) : [];
+
+  // The default template follows the day and time choices unless a template was tapped.
+  const activeTemplateId = templateId ?? (slot ? 'do' : dayNumber !== null ? 'visit' : null);
+  const activeTemplate = TEMPLATES.find((template) => template.id === activeTemplateId);
+  const suggested = activeTemplate
+    ? activeTemplate.build(dayNumber, slot)
+    : `Should we add ${idea.title}?`;
+  const question = customQuestion ?? suggested;
+  const templateIncomplete =
+    customQuestion === null &&
+    !!activeTemplate &&
+    ((activeTemplate.needsDay && dayNumber === null) || (activeTemplate.needsWindow && slot === null));
+
   const trimmed = question.trim();
   const needsQuestion = !trimmed;
   const needsMore = choices.length < MIN_OPTIONS;
-  const canSubmit = !needsQuestion && !needsMore && !saving;
+  const canSubmit = !needsQuestion && !templateIncomplete && !needsMore && !saving;
   const submitReason = needsQuestion
     ? 'Add a question to continue.'
-    : choices.length === 0
-      ? 'Pick at least two places to continue.'
-      : needsMore
-        ? 'Pick one more place to continue.'
-        : undefined;
+    : templateIncomplete
+      ? dayNumber === null
+        ? 'Pick a day to finish the question.'
+        : 'Pick an open time to finish the question.'
+      : choices.length === 0
+        ? 'Pick at least two places to continue.'
+        : needsMore
+          ? 'Pick one more place to continue.'
+          : undefined;
+
+  const pickDay = (day: number) => {
+    setError(undefined);
+    if (day === dayNumber) return;
+    setDayNumber(day);
+    setSlot(null);
+  };
+
+  const pickSlot = (next: OpenWindow) => {
+    setError(undefined);
+    setSlot(next);
+  };
+
+  const pickTemplate = (id: TemplateId) => {
+    setError(undefined);
+    setTemplateId(id);
+    setCustomQuestion(null);
+  };
 
   const toggle = (id: string) => {
     setError(undefined);
@@ -68,6 +158,10 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
     if (saving) return;
     if (!trimmed) {
       setError('Add a question so the group knows what they are voting on.');
+      return;
+    }
+    if (templateIncomplete) {
+      setError(dayNumber === null ? 'Pick a day to finish the question.' : 'Pick an open time to finish the question.');
       return;
     }
     if (choices.length < MIN_OPTIONS) {
@@ -100,20 +194,142 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
             <Button label="Cancel" size="small" variant="outline" disabled={saving} onPress={onClose} />
           </View>
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-            <Field
-              label="Question"
-              hint="Pre-filled from this idea. Edit it or keep it."
-              value={question}
-              onChangeText={(text) => {
-                setQuestion(text);
-                setError(undefined);
-              }}
-              maxLength={160}
-              multiline
-              editable={!saving}
-              placeholder="Should we add this idea?"
-              inputStyle={styles.questionInput}
-            />
+            <View style={styles.section}>
+              <ThemedText type="smallBold">1. Pick a day</ThemedText>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipRow}>
+                {itinerary.map((day) => {
+                  const checked = day.day === dayNumber;
+                  return (
+                    <Pressable
+                      key={day.day}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Day ${day.day}, ${day.date}`}
+                      accessibilityState={{ selected: checked, disabled: saving }}
+                      disabled={saving}
+                      onPress={() => pickDay(day.day)}
+                      style={({ pressed }) => [
+                        styles.dayChip,
+                        {
+                          borderColor: checked ? theme.primary : theme.border,
+                          backgroundColor: checked ? theme.primarySoft : theme.background,
+                        },
+                        pressed && styles.pressed,
+                      ]}>
+                      <ThemedText type="smallBold">Day {day.day}</ThemedText>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        {day.date}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
+            {selectedDay ? (
+              <View style={styles.section}>
+                <ThemedText type="smallBold">2. Pick an open time on Day {selectedDay.day}</ThemedText>
+                {dayStops.length === 0 ? (
+                  <ThemedText type="caption" themeColor="textSecondary">
+                    Nothing is scheduled on this day yet.
+                  </ThemedText>
+                ) : (
+                  dayStops.map((stop) => (
+                    <View key={stop.id} style={styles.stopRow}>
+                      <ThemedText type="caption" themeColor="textSecondary" style={styles.stopTime}>
+                        {stop.startTime} to {stop.endTime}
+                      </ThemedText>
+                      <ThemedText type="smallBold" style={styles.stopTitle}>
+                        {stop.title}
+                      </ThemedText>
+                    </View>
+                  ))
+                )}
+                <ThemedText type="caption" themeColor="textSecondary">
+                  Open times between 08:00 and 22:00
+                </ThemedText>
+                {openSlots.length === 0 ? (
+                  <ThemedText type="caption" themeColor="textSecondary">
+                    No open time left on this day.
+                  </ThemedText>
+                ) : (
+                  <View accessibilityRole="radiogroup" accessibilityLabel="Open time windows" style={styles.choiceList}>
+                    {openSlots.map((option) => {
+                      const checked = slot?.start === option.start && slot.end === option.end;
+                      const label = `${clock(option.start)} to ${clock(option.end)}`;
+                      return (
+                        <Pressable
+                          key={label}
+                          accessibilityRole="radio"
+                          accessibilityLabel={`${label} open`}
+                          accessibilityState={{ checked, disabled: saving }}
+                          disabled={saving}
+                          onPress={() => pickSlot(option)}
+                          style={({ pressed }) => [
+                            styles.slotRow,
+                            {
+                              borderColor: checked ? theme.primary : theme.border,
+                              backgroundColor: checked ? theme.primarySoft : theme.background,
+                            },
+                            pressed && styles.pressed,
+                          ]}>
+                          <ThemedText type="smallBold">{label} open</ThemedText>
+                          {checked && <Icon name="check" size={18} color={theme.primary} />}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            ) : (
+              <ThemedText type="caption" themeColor="textSecondary">
+                Choose a day to see its plan and open times.
+              </ThemedText>
+            )}
+
+            <View style={styles.section}>
+              <ThemedText type="smallBold">3. Pick a question</ThemedText>
+              <View accessibilityRole="radiogroup" accessibilityLabel="Question templates" style={styles.choiceList}>
+                {TEMPLATES.map((template) => {
+                  const checked = customQuestion === null && activeTemplateId === template.id;
+                  return (
+                    <Pressable
+                      key={template.id}
+                      accessibilityRole="radio"
+                      accessibilityLabel={template.build(dayNumber, slot)}
+                      accessibilityState={{ checked, disabled: saving }}
+                      disabled={saving}
+                      onPress={() => pickTemplate(template.id)}
+                      style={({ pressed }) => [
+                        styles.templateRow,
+                        {
+                          borderColor: checked ? theme.primary : theme.border,
+                          backgroundColor: checked ? theme.primarySoft : theme.background,
+                        },
+                        pressed && styles.pressed,
+                      ]}>
+                      <ThemedText type="caption">{template.build(dayNumber, slot)}</ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Field
+                label="Question"
+                hint="Built from the template, day and time. Edit it to write your own."
+                value={question}
+                onChangeText={(text) => {
+                  setCustomQuestion(text);
+                  setError(undefined);
+                }}
+                maxLength={160}
+                multiline
+                editable={!saving}
+                placeholder="Pick a template or write a question"
+                inputStyle={styles.questionInput}
+              />
+            </View>
 
             <ThemedText type="smallBold">
               Pick at least two places to compare. Voting closes in 3 days.
@@ -196,6 +412,43 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
   );
 }
 
+function toMinutes(time: string) {
+  const [hours, minutes] = time.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+/** Minutes after midnight as "HH:MM". */
+function clock(total: number) {
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Open windows for a day. Gaps between stops, clipped to 08:00 to 22:00, are snapped inward to
+ * 30-minute marks and split into windows of at most one hour. Gaps shorter than 30 minutes are dropped.
+ */
+function openWindows(stops: { startTime: string; endTime: string }[]): OpenWindow[] {
+  const busy = stops
+    .map((stop) => ({ start: toMinutes(stop.startTime), end: toMinutes(stop.endTime) }))
+    .filter((stop) => stop.end > stop.start)
+    .sort((a, b) => a.start - b.start);
+  const windows: OpenWindow[] = [];
+  const addGap = (from: number, to: number) => {
+    const first = Math.ceil(from / SLOT) * SLOT;
+    const last = Math.floor(to / SLOT) * SLOT;
+    for (let start = first; start + SLOT <= last; start += MAX_WINDOW) {
+      windows.push({ start, end: Math.min(start + MAX_WINDOW, last) });
+    }
+  };
+
+  let cursor = DAY_START;
+  for (const stop of busy) {
+    if (stop.start > cursor) addGap(cursor, Math.min(stop.start, DAY_END));
+    cursor = Math.max(cursor, stop.end);
+  }
+  if (cursor < DAY_END) addGap(cursor, DAY_END);
+  return windows;
+}
+
 const styles = StyleSheet.create({
   root: {
     flex: 1,
@@ -222,8 +475,53 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.two,
   },
   body: {
-    gap: Spacing.two,
+    gap: Spacing.three,
     paddingHorizontal: Spacing.three,
+  },
+  section: {
+    gap: Spacing.two,
+  },
+  chipRow: {
+    gap: Spacing.two,
+  },
+  dayChip: {
+    minHeight: 52,
+    minWidth: 96,
+    borderWidth: 2,
+    borderRadius: Radius.small,
+    paddingHorizontal: Spacing.two,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.half,
+  },
+  stopRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  stopTime: {
+    width: 128,
+  },
+  stopTitle: {
+    flex: 1,
+  },
+  slotRow: {
+    minHeight: 44,
+    borderWidth: 2,
+    borderRadius: Radius.small,
+    paddingHorizontal: Spacing.two,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  templateRow: {
+    minHeight: 44,
+    borderWidth: 2,
+    borderRadius: Radius.small,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.two,
+    justifyContent: 'center',
   },
   questionInput: {
     minHeight: 76,
