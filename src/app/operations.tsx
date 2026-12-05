@@ -15,11 +15,14 @@ import { supabase } from '@/lib/supabase';
 const showFieldTests = process.env.EXPO_PUBLIC_SHOW_FIELD_TESTS === '1';
 
 const labels = {
-  member_joined: 'Members joined',
+  member_joined: 'Friends joined',
   idea_added: 'Ideas added',
   poll_created: 'Polls created',
   vote_cast: 'Votes cast',
   stop_scheduled: 'Stops scheduled',
+  member_removed: 'Members removed',
+  idea_removed: 'Ideas removed',
+  stop_removed: 'Stops removed',
 } as const;
 type EventType = keyof typeof labels;
 type Activity = {
@@ -35,6 +38,9 @@ const rowLabels: Record<EventType, string> = {
   poll_created: 'Poll created',
   vote_cast: 'Vote cast',
   stop_scheduled: 'Stop scheduled',
+  member_removed: 'Member removed',
+  idea_removed: 'Idea removed',
+  stop_removed: 'Stop removed',
 };
 
 function eventLabel(type: string) {
@@ -48,13 +54,13 @@ function dateLabel(value: string) {
 
 function exportCsv(activity: Activity) {
   const rows = [
-    ['record_type', 'event_type', 'event_id', 'timestamp_utc', 'count'],
-    ['tracking_started', '', '', new Date(activity.tracking_started_at).toISOString(), ''],
+    ['record_type', 'event_type', 'event_id', 'timestamp_utc', 'count', 'subject'],
+    ['tracking_started', '', '', new Date(activity.tracking_started_at).toISOString(), '', ''],
     ...(Object.keys(labels) as EventType[]).map((type) => [
-      'total', type, '', '', String(activity.counts[type] ?? 0),
+      'total', type, '', '', String(activity.counts[type] ?? 0), '',
     ]),
     ...activity.recent.map((event) => [
-      'event', event.event_type, event.id, new Date(event.occurred_at).toISOString(), '',
+      'event', event.event_type, event.id, new Date(event.occurred_at).toISOString(), '', event.subject ?? '',
     ]),
   ];
   const csv = rows.map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',')).join('\r\n');
