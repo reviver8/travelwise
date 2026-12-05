@@ -12,15 +12,31 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Radius, Spacing } from '@/constants/theme';
+import { useAuth } from '@/context/auth-context';
 import { errorMessage, useTrip } from '@/context/trip-context';
 import { formatTripDates, isPollOpen, summarizeDay, tripLength } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
+import { confirmAction, showError } from '@/lib/alert';
 import { getInviteLink } from '@/lib/invite-link';
 
 export default function OverviewScreen() {
   const theme = useTheme();
-  const { trip, trips, members, ideas, polls, itinerary, joinTrip, switchTrip, isOrganizer } = useTrip();
+  const {
+    trip,
+    trips,
+    members,
+    ideas,
+    polls,
+    votesByPoll,
+    itinerary,
+    joinTrip,
+    switchTrip,
+    isOrganizer,
+    userId,
+  } = useTrip();
+  const { session, signOut } = useAuth();
   const [inviteStatus, setInviteStatus] = useState<{ tripId: string; text: string; link: string }>();
+  const [checklistHidden, setChecklistHidden] = useState(false);
   const [showTrips, setShowTrips] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -37,6 +53,19 @@ export default function OverviewScreen() {
   const isTokyoSample = trip.name === 'Tokyo & Kyoto 2027';
   // Feature the first day that has plans.
   const featuredDay = itinerary.find((day) => day.items.length > 0) ?? itinerary[0];
+  const votedOnPoll = polls.some((poll) => votesByPoll[poll.id]?.[userId] !== undefined);
+  const hasStop = itinerary.some((day) => day.items.length > 0);
+  const checklist: ChecklistRowProps[] = [
+    { label: 'Suggest an idea', done: ideas.length > 0, href: '/suggest' },
+    { label: 'Start a poll', done: polls.length > 0, href: { pathname: '/decisions', params: { compose: '1' } } },
+    {
+      label: 'Vote on a poll',
+      done: votedOnPoll,
+      href: nextPoll ? { pathname: '/decisions', params: { pollId: nextPoll.id, compose: '0' } } : '/decisions',
+    },
+    { label: 'Add a stop to the itinerary', done: hasStop, href: '/itinerary' },
+  ];
+  const checklistOpen = !checklistHidden && checklist.some((row) => !row.done);
 
   const invite = async () => {
     const link = getInviteLink(trip.inviteCode);
@@ -69,20 +98,39 @@ export default function OverviewScreen() {
     }
   };
 
+  const leave = () =>
+    confirmAction('Sign out?', `You're signed in as ${session?.user.email ?? 'this account'}.`, 'Sign Out', () => {
+      signOut()
+        .then(() => router.replace('/sign-in'))
+        .catch((error) => showError('Sign out failed', errorMessage(error)));
+    });
+
   return (
     <Screen title="Trip Overview">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Trips. Current trip: ${trip.name}`}
-        accessibilityState={{ expanded: showTrips }}
-        onPress={() => setShowTrips((current) => !current)}
-        style={[styles.tripChip, { backgroundColor: theme.backgroundSelected }]}>
-        <View style={[styles.tripDot, { backgroundColor: theme.primary }]} />
-        <ThemedText type="caption" style={styles.bold} numberOfLines={1}>
-          Trips · {trip.name}
-        </ThemedText>
-        <Icon name="chevronDown" size={10} color={theme.textSecondary} />
-      </Pressable>
+      <View style={styles.tripRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Trips. Current trip: ${trip.name}`}
+          accessibilityState={{ expanded: showTrips }}
+          hitSlop={8}
+          onPress={() => setShowTrips((current) => !current)}
+          style={[styles.tripChip, { backgroundColor: theme.backgroundSelected }]}>
+          <View style={[styles.tripDot, { backgroundColor: theme.primary }]} />
+          <ThemedText type="caption" style={styles.bold} numberOfLines={1}>
+            Trips · {trip.name}
+          </ThemedText>
+          <Icon name="chevronDown" size={10} color={theme.textSecondary} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="link"
+          hitSlop={8}
+          onPress={() => router.push('/trips')}
+          style={({ pressed }) => [styles.myTrips, pressed && styles.pressed]}>
+          <ThemedText type="caption" themeColor="primary" style={styles.bold}>
+            My trips
+          </ThemedText>
+        </Pressable>
+      </View>
       {showTrips && (
         <Card style={styles.tripSwitcher}>
           <ThemedText type="smallBold">Your trips</ThemedText>
@@ -151,6 +199,29 @@ export default function OverviewScreen() {
           </View>
         </View>
       </Card>
+
+      {checklistOpen && (
+        <Card style={styles.checklist}>
+          <View style={styles.checklistHeader}>
+            <ThemedText type="smallBold" accessibilityRole="header" style={styles.flex}>
+              Get started
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Hide get started checklist"
+              hitSlop={8}
+              onPress={() => setChecklistHidden(true)}
+              style={({ pressed }) => [styles.minTarget, pressed && styles.pressed]}>
+              <ThemedText type="caption" themeColor="primary" style={styles.bold}>
+                Hide
+              </ThemedText>
+            </Pressable>
+          </View>
+          {checklist.map((row) => (
+            <ChecklistRow key={row.label} {...row} />
+          ))}
+        </Card>
+      )}
 
       <SectionHeader
         title="Trip Members"
@@ -253,7 +324,45 @@ export default function OverviewScreen() {
 
       <SectionHeader title="Exploration Map" />
       <ActionRow href={'/ideas?view=map' as Href} icon="map" title="View places on the map" badge={`${ideas.filter((idea) => idea.coordinates).length} located`} badgeTone="neutral" subtitle="Explore saved places and directions" />
+
+      <Button label="Sign out" variant="secondary" size="small" onPress={leave} style={styles.signOut} />
     </Screen>
+  );
+}
+
+type ChecklistRowProps = {
+  label: string;
+  done: boolean;
+  href: Href;
+};
+
+/** Done rows are plain text; open rows link to the screen where the step happens. */
+function ChecklistRow({ label, done, href }: ChecklistRowProps) {
+  const theme = useTheme();
+
+  if (done) {
+    return (
+      <View style={styles.checkRow} accessibilityLabel={`${label}, done`}>
+        <Icon name="checkCircle" size={18} color={theme.primary} />
+        <ThemedText type="caption" themeColor="textSecondary" style={styles.flex}>
+          {label}
+        </ThemedText>
+      </View>
+    );
+  }
+
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      onPress={() => router.navigate(href)}
+      style={({ pressed }) => [styles.checkRow, pressed && styles.pressed]}>
+      <View style={[styles.checkEmpty, { borderColor: theme.textSecondary }]} />
+      <ThemedText type="caption" themeColor="primary" style={[styles.flex, styles.bold]}>
+        {label}
+      </ThemedText>
+      <Icon name="chevronRight" size={12} color={theme.textSecondary} />
+    </Pressable>
   );
 }
 
@@ -336,14 +445,54 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.7,
   },
+  minTarget: {
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  tripRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  myTrips: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.one,
+  },
   tripChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
+    flexShrink: 1,
+    minHeight: 44,
     gap: Spacing.one + 2,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radius.pill,
+  },
+  checklist: {
+    gap: Spacing.two,
+  },
+  checklistHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  checkRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  checkEmpty: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+  },
+  signOut: {
+    alignSelf: 'center',
+    marginTop: Spacing.two,
   },
   tripDot: {
     width: 6,
@@ -389,6 +538,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.one,
+    minHeight: 44,
   },
   membersCard: {
     flexDirection: 'row',
