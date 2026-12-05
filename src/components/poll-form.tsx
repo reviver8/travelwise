@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTrip } from '@/context/trip-context';
-import type { Idea } from '@/data/trip';
+import type { Idea, ItineraryDay } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
 import { createPollWithSlot } from '@/lib/trip-api';
 
@@ -19,6 +19,13 @@ const DAY_END = 22 * 60;
 const SLOT = 30;
 /** Open gaps are split into windows of at most one hour, aligned to 30 minutes. */
 const MAX_WINDOW = 60;
+/** Timeline rows are 44px tall tap targets with a 30px bar inside. Three rows show without scrolling. */
+const TIMELINE_ROW = 44;
+const TIMELINE_BAR = 30;
+const TIMELINE_MAX_HEIGHT = TIMELINE_ROW * 3 + 22;
+const TIMELINE_LABEL_WIDTH = 52;
+/** A stop block shows its title only when it is at least this many pixels wide. */
+const TIMELINE_LABEL_MIN_PX = 40;
 
 type OpenWindow = { start: number; end: number };
 type TemplateId = 'visit' | 'eat' | 'do' | 'add';
@@ -99,6 +106,11 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
   const selectedDay = itinerary.find((day) => day.day === dayNumber);
   const dayStops = [...(selectedDay?.items ?? [])].sort((a, b) => a.startTime.localeCompare(b.startTime));
   const openSlots = selectedDay ? openWindows(dayStops) : [];
+  // The chosen window can overlap a stop if the itinerary changed while this form was open.
+  const slotConflict = slot && selectedDay ? dayStops.find((stop) => overlapsSlot(stop, slot)) : undefined;
+  const conflictReason = slotConflict
+    ? `This overlaps ${slotConflict.title} (${slotConflict.startTime} to ${slotConflict.endTime}).`
+    : undefined;
 
   // The default template follows the day and time choices unless a template was tapped.
   const activeTemplateId = templateId ?? (slot ? 'do' : dayNumber !== null ? 'visit' : null);
@@ -115,8 +127,10 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
   const trimmed = question.trim();
   const needsQuestion = !trimmed;
   const needsMore = choices.length < MIN_OPTIONS;
-  const canSubmit = !needsQuestion && !templateIncomplete && !needsMore && !saving;
-  const submitReason = needsQuestion
+  const canSubmit = !conflictReason && !needsQuestion && !templateIncomplete && !needsMore && !saving;
+  const submitReason = conflictReason
+    ? conflictReason
+    : needsQuestion
     ? 'Add a question to continue.'
     : templateIncomplete
       ? dayNumber === null
@@ -157,6 +171,10 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
 
   const submit = async () => {
     if (saving) return;
+    if (conflictReason) {
+      setError(conflictReason);
+      return;
+    }
     if (!trimmed) {
       setError('Add a question so the group knows what they are voting on.');
       return;
@@ -216,6 +234,28 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
             <Button label="Cancel" size="small" variant="outline" disabled={saving} onPress={onClose} />
           </View>
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            <View style={styles.section}>
+              <ThemedText type="smallBold">Itinerary at a glance</ThemedText>
+              {itinerary.length === 0 ? (
+                <ThemedText type="caption" themeColor="textSecondary">
+                  No trip days yet.
+                </ThemedText>
+              ) : (
+                <DayTimeline
+                  days={itinerary}
+                  selectedDay={dayNumber}
+                  slot={slot}
+                  disabled={saving}
+                  onPickDay={pickDay}
+                />
+              )}
+              {conflictReason && (
+                <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">
+                  {conflictReason}
+                </ThemedText>
+              )}
+            </View>
+
             <View style={styles.section}>
               <ThemedText type="smallBold">1. Pick a day</ThemedText>
               <ScrollView
@@ -434,9 +474,116 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
   );
 }
 
+type DayTimelineProps = {
+  days: ItineraryDay[];
+  selectedDay: number | null;
+  slot: OpenWindow | null;
+  disabled: boolean;
+  onPickDay: (day: number) => void;
+};
+
+/**
+ * One row per trip day across 08:00 to 22:00. Stops are filled blocks, the chosen window is an
+ * outlined block on the selected day. Tapping a row selects that day, the same as the day chips.
+ */
+function DayTimeline({ days, selectedDay, slot, disabled, onPickDay }: DayTimelineProps) {
+  const theme = useTheme();
+  const [trackWidth, setTrackWidth] = useState(0);
+  const slotSpan = slot ? spanPercent(slot.start, slot.end) : null;
+
+  return (
+    <View>
+      <ScrollView style={styles.timelineScroll} nestedScrollEnabled>
+        {days.map((day) => {
+          const checked = day.day === selectedDay;
+          return (
+            <Pressable
+              key={day.day}
+              accessibilityRole="button"
+              accessibilityLabel={`Day ${day.day} timeline, ${day.items.length} stops`}
+              accessibilityState={{ selected: checked, disabled }}
+              disabled={disabled}
+              onPress={() => onPickDay(day.day)}
+              style={({ pressed }) => [styles.timelineRow, pressed && styles.pressed]}>
+              <ThemedText type="smallBold" style={styles.timelineLabel}>
+                Day {day.day}
+              </ThemedText>
+              <View
+                onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
+                style={[
+                  styles.track,
+                  { backgroundColor: theme.surface, borderColor: checked ? theme.primary : theme.border },
+                ]}>
+                {day.items.map((stop) => {
+                  const span = spanPercent(toMinutes(stop.startTime), toMinutes(stop.endTime));
+                  if (!span) return null;
+                  const showLabel = trackWidth > 0 && (span.width / 100) * trackWidth >= TIMELINE_LABEL_MIN_PX;
+                  return (
+                    <View
+                      key={stop.id}
+                      style={[
+                        styles.stopBlock,
+                        { backgroundColor: theme.primary, left: `${span.left}%`, width: `${span.width}%` },
+                      ]}>
+                      {showLabel && (
+                        <ThemedText
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                          themeColor="onPrimary"
+                          style={styles.blockText}>
+                          {stop.title}
+                        </ThemedText>
+                      )}
+                    </View>
+                  );
+                })}
+                {checked && slotSpan && (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.slotBlock,
+                      { borderColor: theme.primary, left: `${slotSpan.left}%`, width: `${slotSpan.width}%` },
+                    ]}
+                  />
+                )}
+              </View>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <View style={styles.axis}>
+        <View style={styles.axisRow}>
+          <ThemedText type="caption" themeColor="textSecondary">
+            {clock(DAY_START)}
+          </ThemedText>
+          <ThemedText type="caption" themeColor="textSecondary">
+            {clock(DAY_END)}
+          </ThemedText>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function toMinutes(time: string) {
   const [hours, minutes] = time.split(':').map(Number);
   return hours * 60 + minutes;
+}
+
+/** Left edge and width, in percent of the 08:00 to 22:00 span. Null when nothing falls inside it. */
+function spanPercent(start: number, end: number) {
+  const from = Math.max(start, DAY_START);
+  const to = Math.min(end, DAY_END);
+  if (to <= from) return null;
+  const span = DAY_END - DAY_START;
+  return { left: ((from - DAY_START) / span) * 100, width: ((to - from) / span) * 100 };
+}
+
+/** A stop overlaps a window when they share time. Stops with no length never conflict. */
+function overlapsSlot(stop: { startTime: string; endTime: string }, slot: OpenWindow) {
+  const start = toMinutes(stop.startTime);
+  const end = toMinutes(stop.endTime);
+  return end > start && start < slot.end && slot.start < end;
 }
 
 /** Minutes after midnight as "HH:MM". */
@@ -579,6 +726,52 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  timelineScroll: {
+    maxHeight: TIMELINE_MAX_HEIGHT,
+  },
+  timelineRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  timelineLabel: {
+    width: TIMELINE_LABEL_WIDTH,
+  },
+  track: {
+    flex: 1,
+    height: TIMELINE_BAR,
+    borderWidth: 1,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  stopBlock: {
+    position: 'absolute',
+    top: 5,
+    bottom: 5,
+    borderRadius: 4,
+    paddingHorizontal: 4,
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  blockText: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  slotBlock: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    borderWidth: 2,
+    borderRadius: 6,
+  },
+  axis: {
+    paddingLeft: TIMELINE_LABEL_WIDTH + Spacing.two,
+  },
+  axisRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
   },
   pressed: {
     opacity: 0.7,
