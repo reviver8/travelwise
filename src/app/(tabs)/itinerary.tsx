@@ -94,6 +94,7 @@ function EmptyDay({ day }: { day: ItineraryDay }) {
         icon="vote"
         variant="outline"
         size="small"
+        style={styles.touch}
         onPress={() => router.navigate('/decisions')}
       />
     </Card>
@@ -273,29 +274,32 @@ function TimelineItem({
             </ThemedText>
           </View>
 
-          <Pressable
-            accessibilityRole={directionsUrl ? 'link' : 'text'}
-            accessibilityLabel={directionsUrl ? `Open directions to ${item.address}` : item.address || 'Address unavailable'}
-            disabled={!directionsUrl}
-            onPress={openDirections}
-            style={styles.detailRow}>
-              <Icon name="pin" size={13} color={theme.textSecondary} />
-              <ThemedText type="caption" themeColor="textSecondary" style={styles.flex}>
-                {item.address || 'Address unavailable'}
-              </ThemedText>
-              {!!directionsUrl && <Icon name="openExternal" size={12} color={theme.primary} />}
-          </Pressable>
-          <ThemedText type="caption" themeColor={item.price ? 'primary' : 'textSecondary'}>
-            {item.price || 'Cost unavailable'}
-          </ThemedText>
+          {!!directionsUrl && (
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel={`Open directions to ${item.address}`}
+              onPress={openDirections}
+              style={styles.detailRow}>
+                <Icon name="pin" size={13} color={theme.textSecondary} />
+                <ThemedText type="caption" themeColor="textSecondary" style={styles.flex}>
+                  {item.address}
+                </ThemedText>
+                <Icon name="openExternal" size={12} color={theme.primary} />
+            </Pressable>
+          )}
+          {!!item.price && (
+            <ThemedText type="caption" themeColor="primary">
+              {item.price}
+            </ThemedText>
+          )}
           {author && (
             <ThemedText type="caption" themeColor="textSecondary">Added by {author.name}</ThemedText>
           )}
 
           {isOrganizer && item.status === 'confirmed' && !editing && !confirmRemove && (
-            <View style={styles.actions}>
-              <Button label="Edit schedule" size="small" variant="outline" onPress={() => setEditing(true)} />
-              <Button label="Remove stop" size="small" variant="secondary" onPress={() => setConfirmRemove(true)} />
+            <View style={styles.actionRow}>
+              <Button label="Edit schedule" size="small" variant="outline" style={styles.touch} onPress={() => setEditing(true)} />
+              <Button label="Remove stop" size="small" variant="secondary" style={styles.touch} onPress={() => setConfirmRemove(true)} />
             </View>
           )}
           {isOrganizer && confirmRemove && (
@@ -311,9 +315,9 @@ function TimelineItem({
                   {removeError}
                 </ThemedText>
               )}
-              <View style={styles.actions}>
-                <Button label={removing ? 'Removing…' : 'Confirm removal'} size="small" disabled={removing} onPress={remove} />
-                <Button label="Keep stop" size="small" variant="outline" disabled={removing} onPress={() => setConfirmRemove(false)} />
+              <View style={styles.actionRow}>
+                <Button label={removing ? 'Removing…' : 'Confirm removal'} size="small" style={styles.touch} disabled={removing} onPress={remove} />
+                <Button label="Keep stop" size="small" variant="outline" style={styles.touch} disabled={removing} onPress={() => setConfirmRemove(false)} />
               </View>
             </View>
           )}
@@ -400,11 +404,20 @@ function StopEditor({ item, onCancel }: { item: ItineraryItem; onCancel: () => v
         <TimeDropdown label="End" value={end} options={withCurrent(TIME_SLOTS, end)} disabled={saving} onChange={setEnd} />
       </View>
       {!valid && <ThemedText type="caption" themeColor="warning">End time must be after start time.</ThemedText>}
-      {!!conflict && <ThemedText type="caption" themeColor="warning">This overlaps with {conflict.title}. Choose another time.</ThemedText>}
+      {valid && !conflict && (
+        <ThemedText type="caption" themeColor="textSecondary">
+          Moves to Day {day}, {formatTime(start)} to {formatTime(end)}.
+        </ThemedText>
+      )}
+      {!!conflict && (
+        <ThemedText type="caption" themeColor="warning">
+          Overlaps {conflict.title} ({conflict.start} to {conflict.end}). Pick another time.
+        </ThemedText>
+      )}
       {!!error && <ThemedText type="caption" themeColor="warning">{error}</ThemedText>}
-      <View style={styles.actions}>
-        <Button label={saving ? 'Saving…' : 'Save schedule'} size="small" disabled={!valid || !!conflict || saving} onPress={save} />
-        <Button label="Cancel" size="small" variant="outline" disabled={saving} onPress={onCancel} />
+      <View style={styles.actionRow}>
+        <Button label={saving ? 'Saving…' : 'Save schedule'} size="small" style={styles.touch} disabled={!valid || !!conflict || saving} onPress={save} />
+        <Button label="Cancel" size="small" variant="outline" style={styles.touch} disabled={saving} onPress={onCancel} />
       </View>
     </View>
   );
@@ -456,7 +469,9 @@ function VotingStatus({
 const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' },
   editor: { gap: Spacing.two, borderTopWidth: 1, paddingTop: Spacing.two, marginTop: Spacing.one },
-  editorDay: { paddingHorizontal: Spacing.two, paddingVertical: Spacing.two, borderRadius: Radius.pill },
+  editorDay: { minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.two, paddingVertical: Spacing.two, borderRadius: Radius.pill },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' },
+  touch: { minHeight: 44 },
   flex: {
     flex: 1,
   },
@@ -496,7 +511,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.one + 2,
     paddingHorizontal: Spacing.three - 4,
-    minHeight: 32,
+    minHeight: 44,
     borderRadius: Radius.pill,
   },
   empty: {
@@ -582,6 +597,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
+    minHeight: 44,
   },
   note: {
     flexDirection: 'row',
@@ -609,6 +625,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
+    minHeight: 44,
     padding: Spacing.two,
     marginTop: Spacing.one,
     borderRadius: Radius.small,
