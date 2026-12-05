@@ -19,6 +19,27 @@ import { useTheme } from '@/hooks/use-theme';
 import { confirmAction, showError } from '@/lib/alert';
 import { getInviteLink } from '@/lib/invite-link';
 
+const CHECKLIST_HIDDEN_KEY = 'travelwise.checklistHidden.v1';
+
+/** Reads the web-only "hidden" flag; native keeps it in component state only. */
+function readChecklistHidden(key: string): boolean {
+  if (Platform.OS !== 'web') return false;
+  try {
+    return (globalThis as { localStorage?: Storage }).localStorage?.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeChecklistHidden(key: string) {
+  if (Platform.OS !== 'web') return;
+  try {
+    (globalThis as { localStorage?: Storage }).localStorage?.setItem(key, '1');
+  } catch {
+    // Storage can be blocked; the in-memory state still hides the card for this visit.
+  }
+}
+
 export default function OverviewScreen() {
   const theme = useTheme();
   const {
@@ -36,7 +57,8 @@ export default function OverviewScreen() {
   } = useTrip();
   const { session, signOut } = useAuth();
   const [inviteStatus, setInviteStatus] = useState<{ tripId: string; text: string; link: string }>();
-  const [checklistHidden, setChecklistHidden] = useState(false);
+  const checklistKey = userId ? `${CHECKLIST_HIDDEN_KEY}.${userId}` : CHECKLIST_HIDDEN_KEY;
+  const [checklistHidden, setChecklistHidden] = useState(() => readChecklistHidden(checklistKey));
   const [showTrips, setShowTrips] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -210,7 +232,10 @@ export default function OverviewScreen() {
               accessibilityRole="button"
               accessibilityLabel="Hide get started checklist"
               hitSlop={8}
-              onPress={() => setChecklistHidden(true)}
+              onPress={() => {
+                writeChecklistHidden(checklistKey);
+                setChecklistHidden(true);
+              }}
               style={({ pressed }) => [styles.minTarget, pressed && styles.pressed]}>
               <ThemedText type="caption" themeColor="primary" style={styles.bold}>
                 Hide
@@ -274,7 +299,13 @@ export default function OverviewScreen() {
           <Button label="Cancel" variant="outline" disabled={joining} onPress={() => setShowJoin(false)} />
         </Card>
       ) : (
-        <Button label="Join another trip" variant="outline" size="small" onPress={() => setShowJoin(true)} />
+        <Button
+          label="Join another trip"
+          variant="outline"
+          size="small"
+          onPress={() => setShowJoin(true)}
+          style={styles.touch44}
+        />
       )}
 
       <SectionHeader
@@ -325,7 +356,7 @@ export default function OverviewScreen() {
       <SectionHeader title="Exploration Map" />
       <ActionRow href={'/ideas?view=map' as Href} icon="map" title="View places on the map" badge={`${ideas.filter((idea) => idea.coordinates).length} located`} badgeTone="neutral" subtitle="Explore saved places and directions" />
 
-      <Button label="Sign out" variant="secondary" size="small" onPress={leave} style={styles.signOut} />
+      <Button label="Sign out" variant="secondary" size="small" onPress={leave} style={[styles.signOut, styles.touch44]} />
     </Screen>
   );
 }
@@ -448,6 +479,9 @@ const styles = StyleSheet.create({
   minTarget: {
     minHeight: 44,
     justifyContent: 'center',
+  },
+  touch44: {
+    minHeight: 44,
   },
   tripRow: {
     flexDirection: 'row',
