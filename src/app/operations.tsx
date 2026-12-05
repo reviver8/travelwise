@@ -11,6 +11,9 @@ import { errorMessage, useTrip, useTripState } from '@/context/trip-context';
 import { useTheme } from '@/hooks/use-theme';
 import { supabase } from '@/lib/supabase';
 
+// Internal field-test tools stay hidden unless explicitly enabled with EXPO_PUBLIC_SHOW_FIELD_TESTS=1.
+const showFieldTests = process.env.EXPO_PUBLIC_SHOW_FIELD_TESTS === '1';
+
 const labels = {
   member_joined: 'Members joined',
   idea_added: 'Ideas added',
@@ -161,12 +164,12 @@ function TripOperations() {
                 <Card key={key} style={styles.metric}><ThemedText type="caption" themeColor="textSecondary">{labels[key]}</ThemedText><ThemedText type="display">{activity.counts[key] ?? 0}</ThemedText></Card>
               ))}
             </View>
-            <ThemedText type="heading" accessibilityRole="header">Recent activity</ThemedText>
-            <ThemedText type="caption" themeColor="textSecondary">Latest 25 events. CSV includes these events and the totals above.</ThemedText>
+            <ThemedText type="heading" accessibilityRole="header">Trip activity</ThemedText>
+            <ThemedText type="caption" themeColor="textSecondary">Recent changes to this trip, visible to organizers.</ThemedText>
             <Card style={styles.events}>
               {activity.recent.length === 0 ? <ThemedText themeColor="textSecondary">No activity recorded yet. New trip actions will appear here.</ThemedText> : activity.recent.map((event) => (
                 <View key={event.id} style={[styles.event, { borderBottomColor: theme.border }]}>
-                  <ThemedText type="smallBold" style={styles.flex}>{eventLabel(event.event_type)}</ThemedText>
+                  <ThemedText type="smallBold">{eventLabel(event.event_type)}</ThemedText>
                   <ThemedText type="caption" themeColor="textSecondary">{dateLabel(event.occurred_at)}</ThemedText>
                 </View>
               ))}
@@ -174,7 +177,7 @@ function TripOperations() {
           </>
           )}
         </>}
-        {isOrganizer && <TestOutcomes key={trip.id} tripId={trip.id} />}
+        {isOrganizer && showFieldTests && <TestOutcomes key={trip.id} tripId={trip.id} />}
       </View>
     </ScrollView>
   );
@@ -190,6 +193,6 @@ const styles = StyleSheet.create({
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   metric: { flexGrow: 1, flexBasis: 160, gap: Spacing.one },
   events: { gap: Spacing.one },
-  event: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth },
+  event: { gap: Spacing.one, paddingVertical: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth },
   state: { gap: Spacing.two, alignItems: 'flex-start' },
 });
