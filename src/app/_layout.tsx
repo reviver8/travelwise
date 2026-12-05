@@ -71,8 +71,10 @@ function AppStack() {
             }}
           />
         </Stack.Protected>
-        <Stack.Protected guard={signedIn && !hasTrip} redirectTo={hasTrip ? '/' : '/sign-in'}>
+        {/* Signed-in users can reach the create-trip screen, with or without an active trip. */}
+        <Stack.Protected guard={signedIn} redirectTo="/sign-in">
           <Stack.Screen name="welcome" />
+          <Stack.Screen name="trips" />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn} redirectTo={hasTrip ? '/' : '/welcome'}>
           <Stack.Screen name="sign-in" />

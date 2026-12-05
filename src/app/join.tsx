@@ -1,6 +1,6 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, TextInput, View } from 'react-native';
 
 import { AccountForm } from '@/components/account-form';
 import { ThemedText } from '@/components/themed-text';
@@ -43,6 +43,7 @@ export default function JoinTripScreen() {
   const [joining, setJoining] = useState(false);
   const [joined, setJoined] = useState(false);
   const [error, setError] = useState<string>();
+  const [typedCode, setTypedCode] = useState('');
   const [preview, setPreview] = useState<PreviewState>();
   const previewKey = `${userId ?? ''}:${inviteCode}`;
   const ready = valid && !loading && !!userId;
@@ -95,9 +96,31 @@ export default function JoinTripScreen() {
   let body: ReactNode;
   if (!valid) {
     body = (
-      <ThemedText themeColor="textSecondary">
-        This invite link is incomplete. Ask the group to share it again.
-      </ThemedText>
+      <>
+        <ThemedText themeColor="textSecondary">
+          {code ? 'This invite link is incomplete. Ask the group to share it again.' : 'Enter the 8-character code the group shared with you.'}
+        </ThemedText>
+        {session && (
+          <>
+            <TextInput
+              value={typedCode}
+              onChangeText={setTypedCode}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={8}
+              placeholder="Invite code"
+              accessibilityLabel="Invite code"
+              style={[styles.input, { color: theme.text, borderColor: theme.primary }]}
+            />
+            <Button
+              label="Check code"
+              variant="soft"
+              disabled={typedCode.trim().length !== 8}
+              onPress={() => router.setParams({ code: typedCode.trim().toUpperCase() })}
+            />
+          </>
+        )}
+      </>
     );
   } else if (current?.status === 'missing') {
     body = (
@@ -159,4 +182,5 @@ const styles = StyleSheet.create({
   page: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.three },
   card: { width: '100%', maxWidth: 420, gap: Spacing.three },
   summary: { gap: Spacing.one },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, fontSize: 18, letterSpacing: 2 },
 });
