@@ -101,7 +101,7 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
           </View>
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             <Field
-              label="Question (optional)"
+              label="Question"
               hint="Pre-filled from this idea. Edit it or keep it."
               value={question}
               onChangeText={(text) => {
