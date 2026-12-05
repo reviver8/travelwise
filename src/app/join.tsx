@@ -12,6 +12,10 @@ import { errorMessage, useTripState } from '@/context/trip-context';
 import { useTheme } from '@/hooks/use-theme';
 import { type InvitePreview, previewInvite } from '@/lib/trip-api';
 
+// Invite codes whose account was just created here. Module scope so it survives the navigator
+// remounting this screen when the session changes.
+const accountCreatedFor = new Set<string>();
+
 // Keyed by user and code so a stale result never shows for a different invite.
 type PreviewState = { key: string } & (
   | { status: 'missing' }
@@ -45,6 +49,7 @@ export default function JoinTripScreen() {
   const [error, setError] = useState<string>();
   const [typedCode, setTypedCode] = useState('');
   const [preview, setPreview] = useState<PreviewState>();
+  const [, setAccountCreated] = useState(0);
   const previewKey = `${userId ?? ''}:${inviteCode}`;
   const ready = valid && !loading && !!userId;
   const current = preview?.key === previewKey ? preview : undefined;
@@ -68,7 +73,16 @@ export default function JoinTripScreen() {
 
   if (joined && status === 'ready') return <Redirect href="/" />;
   if (valid && !loading && !session) {
-    return <AccountForm description="Sign in or create an account to accept your trip invitation." />;
+    return (
+      <AccountForm
+        description="Sign in or create an account to accept your trip invitation."
+        returnTo={`/join?code=${inviteCode}`}
+        onSignedUp={() => {
+          accountCreatedFor.add(inviteCode);
+          setAccountCreated((count) => count + 1);
+        }}
+      />
+    );
   }
 
   const openTravelWise = () => {
@@ -146,6 +160,9 @@ export default function JoinTripScreen() {
           </>
         ) : (
           <>
+            {accountCreatedFor.has(inviteCode) && (
+              <ThemedText>Your account is ready. Join {trip.trip_name} below.</ThemedText>
+            )}
             <ThemedText themeColor="textSecondary">
               Join this trip to see its ideas, decisions, and itinerary.
             </ThemedText>

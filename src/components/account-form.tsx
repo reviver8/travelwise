@@ -1,3 +1,4 @@
+import { type Href, router } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,7 +17,15 @@ import { useTheme } from '@/hooks/use-theme';
 
 type Mode = 'sign-in' | 'sign-up';
 
-export function AccountForm({ description }: { description: string }) {
+type AccountFormProps = {
+  description: string;
+  /** Route to return to after a successful sign-up, such as an invite link. */
+  returnTo?: Href;
+  /** Called once a sign-up succeeds, before the session moves the app on. */
+  onSignedUp?: () => void;
+};
+
+export function AccountForm({ description, returnTo, onSignedUp }: AccountFormProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { signIn, signUp } = useAuth();
@@ -63,6 +72,8 @@ export function AccountForm({ description }: { description: string }) {
     try {
       if (isSignUp) {
         await signUp(name, email, password);
+        onSignedUp?.();
+        if (returnTo) router.replace(returnTo);
       } else {
         await signIn(email, password);
       }
