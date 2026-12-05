@@ -102,8 +102,9 @@ export default function SuggestScreen() {
   };
 
   const selectPlace = (place: PlaceSearchResult) => {
-    // The typed name stays as it is. The picked result is shown as a confirmation line instead.
+    // The name field takes the picked place's name; the user can still edit it afterwards.
     setSelectedPlace(place);
+    setQuery(place.name);
     setRemoteResults([]);
     setSearchStatus('idle');
     setDuplicateName(undefined);

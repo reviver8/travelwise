@@ -17,6 +17,7 @@ import { errorMessage, useTrip } from '@/context/trip-context';
 import { IDEA_CATEGORIES, isPollOpen, type Idea, type IdeaCategory } from '@/data/trip';
 import { showError } from '@/lib/alert';
 import { useTheme } from '@/hooks/use-theme';
+import { removeIdea } from '@/lib/trip-api';
 
 type ViewMode = 'cards' | 'map';
 type Filter = IdeaCategory | 'All';
@@ -190,7 +191,10 @@ function IdeaCard({
   onStartPoll: (idea: Idea) => void;
 }) {
   const theme = useTheme();
-  const { toggleLike, memberById } = useTrip();
+  const { toggleLike, memberById, isOrganizer, refresh } = useTrip();
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string>();
   const author = memberById(idea.addedBy);
   const mapNote = hasMapCoordinates(idea)
     ? null
@@ -322,6 +326,52 @@ function IdeaCard({
           )}
         </View>
       </View>
+          {isOrganizer && (
+            <View style={styles.removeArea}>
+              {removeError && (
+                <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">
+                  {removeError}
+                </ThemedText>
+              )}
+              {!confirmingRemove ? (
+                <Button
+                  label="Remove idea"
+                  variant="outline"
+                  size="small"
+                  onPress={() => {
+                    setRemoveError(undefined);
+                    setConfirmingRemove(true);
+                  }}
+                />
+              ) : (
+                <>
+                  <ThemedText type="caption" themeColor="textSecondary">
+                    Remove “{idea.title}” from the trip? This cannot be undone.
+                  </ThemedText>
+                  <View style={styles.removeButtons}>
+                    <Button
+                      label={removing ? 'Removing…' : 'Yes, remove'}
+                      size="small"
+                      disabled={removing}
+                      onPress={async () => {
+                        setRemoving(true);
+                        try {
+                          await removeIdea(idea.id);
+                          await refresh();
+                        } catch (error) {
+                          setRemoveError(errorMessage(error));
+                          setConfirmingRemove(false);
+                        } finally {
+                          setRemoving(false);
+                        }
+                      }}
+                    />
+                    <Button label="Cancel" variant="outline" size="small" disabled={removing} onPress={() => setConfirmingRemove(false)} />
+                  </View>
+                </>
+              )}
+            </View>
+          )}
     </Card>
   );
 }
@@ -357,6 +407,8 @@ function IdeaRow({ idea }: { idea: Idea }) {
 }
 
 const styles = StyleSheet.create({
+  removeArea: { gap: 8, marginTop: 4 },
+  removeButtons: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   flex: {
     flex: 1,
   },
