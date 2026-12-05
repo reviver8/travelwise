@@ -11,6 +11,7 @@ import type { Idea } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
 
 const MAX_OPTIONS = 8;
+const MIN_OPTIONS = 2;
 
 type PollFormProps = {
   /** The idea the poll starts from. It is preselected and named in the suggested question. */
@@ -23,8 +24,8 @@ type PollFormProps = {
 };
 
 /**
- * Bottom sheet for starting a poll from an idea. Nothing is saved until the
- * "Create Poll" button is pressed.
+ * Bottom sheet for starting a poll from an idea. Options are picked from large
+ * place cards, never typed. Nothing is saved until the "Create Poll" button is pressed.
  */
 export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollFormProps) {
   const theme = useTheme();
@@ -32,13 +33,32 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
   const [selected, setSelected] = useState<string[]>([idea.id]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const eligibleIds = new Set(ideas.map((entry) => entry.id));
-  const choices = selected.filter((id) => eligibleIds.has(id));
+
+  // Only the first 8 eligible ideas can be compared. The starting idea always stays visible.
+  const firstIdeas = ideas.slice(0, MAX_OPTIONS);
+  const shownIdeas = firstIdeas.some((entry) => entry.id === idea.id)
+    ? firstIdeas
+    : [idea, ...firstIdeas.slice(0, MAX_OPTIONS - 1)];
+  const hasMoreIdeas = ideas.length > MAX_OPTIONS;
+  const shownIds = new Set(shownIdeas.map((entry) => entry.id));
+  const choices = selected.filter((id) => shownIds.has(id));
+
+  const trimmed = question.trim();
+  const needsQuestion = !trimmed;
+  const needsMore = choices.length < MIN_OPTIONS;
+  const canSubmit = !needsQuestion && !needsMore && !saving;
+  const submitReason = needsQuestion
+    ? 'Add a question to continue.'
+    : choices.length === 0
+      ? 'Pick at least two places to continue.'
+      : needsMore
+        ? 'Pick one more place to continue.'
+        : undefined;
 
   const toggle = (id: string) => {
     setError(undefined);
     setSelected((current) => {
-      const active = current.filter((entry) => eligibleIds.has(entry));
+      const active = current.filter((entry) => shownIds.has(entry));
       if (active.includes(id)) return active.filter((entry) => entry !== id);
       return active.length < MAX_OPTIONS ? [...active, id] : active;
     });
@@ -46,12 +66,11 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
 
   const submit = async () => {
     if (saving) return;
-    const trimmed = question.trim();
     if (!trimmed) {
       setError('Add a question so the group knows what they are voting on.');
       return;
     }
-    if (choices.length < 2) {
+    if (choices.length < MIN_OPTIONS) {
       setError('Choose at least two ideas to compare.');
       return;
     }
@@ -82,7 +101,8 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
           </View>
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             <Field
-              label="Poll question"
+              label="Question (optional)"
+              hint="Pre-filled from this idea. Edit it or keep it."
               value={question}
               onChangeText={(text) => {
                 setQuestion(text);
@@ -94,25 +114,43 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
               placeholder="Should we add this idea?"
               inputStyle={styles.questionInput}
             />
-            <ThemedText type="smallBold">Choose 2–8 ideas to compare</ThemedText>
-            <View accessibilityRole="group" accessibilityLabel="Poll idea choices" style={styles.choiceList}>
-              {ideas.map((entry) => {
+
+            <ThemedText type="smallBold">
+              Pick at least two places to compare. Voting closes in 3 days.
+            </ThemedText>
+            <ThemedText
+              type="caption"
+              themeColor="textSecondary"
+              accessibilityLiveRegion="polite">
+              {choices.length} selected
+            </ThemedText>
+
+            <View accessibilityRole="group" accessibilityLabel="Poll place choices" style={styles.choiceList}>
+              {shownIdeas.map((entry) => {
                 const checked = choices.includes(entry.id);
                 const disabled = saving || (!checked && choices.length >= MAX_OPTIONS);
                 return (
                   <Pressable
                     key={entry.id}
                     accessibilityRole="checkbox"
+                    accessibilityLabel={`${entry.title}, ${entry.category}`}
                     accessibilityState={{ checked, disabled }}
                     disabled={disabled}
                     onPress={() => toggle(entry.id)}
-                    style={[
-                      styles.ideaChoice,
+                    style={({ pressed }) => [
+                      styles.placeCard,
                       {
                         borderColor: checked ? theme.primary : theme.border,
                         backgroundColor: checked ? theme.primarySoft : theme.background,
                       },
+                      pressed && styles.pressed,
                     ]}>
+                    <View style={styles.placeText}>
+                      <ThemedText type="smallBold">{entry.title}</ThemedText>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        {entry.category}{entry.price ? ` · ${entry.price}` : ''}
+                      </ThemedText>
+                    </View>
                     <View
                       style={[
                         styles.checkbox,
@@ -121,32 +159,36 @@ export function PollForm({ idea, ideas, onClose, onCreate, onCreated }: PollForm
                           backgroundColor: checked ? theme.primary : 'transparent',
                         },
                       ]}>
-                      {checked && <Icon name="check" size={12} color={theme.onPrimary} />}
-                    </View>
-                    <View style={styles.ideaChoiceText}>
-                      <ThemedText type="smallBold">{entry.title}</ThemedText>
-                      <ThemedText type="caption" themeColor="textSecondary">
-                        {entry.category}{entry.price ? ` · ${entry.price}` : ''}
-                      </ThemedText>
+                      {checked && <Icon name="check" size={16} color={theme.onPrimary} />}
                     </View>
                   </Pressable>
                 );
               })}
             </View>
-            <ThemedText type="caption" themeColor="textSecondary">
-              {choices.length} selected · Voting closes in 3 days
-            </ThemedText>
+
+            {hasMoreIdeas && (
+              <ThemedText type="caption" themeColor="textSecondary">
+                Only the first {MAX_OPTIONS} places can be compared in one poll.
+              </ThemedText>
+            )}
+
             {error && (
               <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">
                 {error}
               </ThemedText>
             )}
+
             <Button
               label={saving ? 'Creating…' : 'Create Poll'}
               icon="vote"
-              disabled={saving}
+              disabled={!canSubmit}
               onPress={submit}
             />
+            {submitReason && !saving && (
+              <ThemedText type="caption" themeColor="textSecondary" style={styles.center}>
+                {submitReason}
+              </ThemedText>
+            )}
           </ScrollView>
         </View>
       </View>
@@ -188,27 +230,35 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   choiceList: {
-    gap: Spacing.one,
+    gap: Spacing.two,
   },
-  ideaChoice: {
-    minHeight: 56,
-    borderWidth: 1,
+  placeCard: {
+    minHeight: 64,
+    width: '100%',
+    borderWidth: 2,
     borderRadius: Radius.small,
-    padding: Spacing.two,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three - 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
   },
+  placeText: {
+    flex: 1,
+    gap: Spacing.half,
+  },
   checkbox: {
-    width: 22,
-    height: 22,
+    width: 28,
+    height: 28,
     borderWidth: 2,
-    borderRadius: 5,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ideaChoiceText: {
-    flex: 1,
-    gap: Spacing.half,
+  pressed: {
+    opacity: 0.7,
+  },
+  center: {
+    textAlign: 'center',
   },
 });
