@@ -49,7 +49,7 @@ export function Screen({ title, children, floating }: ScreenProps) {
                 () => signOut().catch((error) => showError('Sign out failed', errorMessage(error)))
               )
             }
-            style={({ pressed }) => pressed && styles.pressed}>
+            style={({ pressed }) => [styles.avatarTarget, pressed && styles.pressed]}>
             <Avatar member={me} size={32} />
           </Pressable>
         </View>
@@ -123,6 +123,12 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.7,
+  },
+  avatarTarget: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scroll: {
     flex: 1,
