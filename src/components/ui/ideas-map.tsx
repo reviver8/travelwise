@@ -83,7 +83,7 @@ export function IdeasMap({ ideas }: { ideas: Idea[] }) {
     setOffset((previous) => ({ ...previous, y: (nextY - baseY) * scale }));
   };
   return <View style={styles.container}>
-    {pins.length === 0 ? <ThemedText type="caption">No saved coordinates to show on the map yet.</ThemedText> : <>
+    {pins.length > 0 && <>
       <View style={styles.map} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
         {tiles}
         {pins.map((pin, index) => <Pressable key={pin.id} accessibilityRole="button" accessibilityLabel={`Show ${pin.title}`} accessibilityState={{ selected: selectedId === pin.id }} onPress={() => setSelectedId(pin.id)} style={[styles.marker, selectedId === pin.id && styles.selectedMarker, { left: points[index].x * scale - left - 12, top: points[index].y * scale - top - 12 }]}><ThemedText style={styles.markerText}>●</ThemedText></Pressable>)}
@@ -100,9 +100,10 @@ export function IdeasMap({ ideas }: { ideas: Idea[] }) {
         <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')} style={styles.attribution}><ThemedText style={styles.attributionText}>© OpenStreetMap contributors</ThemedText></Pressable>
       </View>
       {failed && <ThemedText type="caption">Some map tiles could not load. Check your connection; the places list is still available.</ThemedText>}
-      <ThemedText type="caption">{pins.length} of {ideas.length} places have saved coordinates. Use the map controls to pan and zoom.</ThemedText>
-      {selected && <View style={styles.selected}><ThemedText type="smallBold">{selected.title}</ThemedText><ThemedText type="caption">{selected.address || 'Address not provided'}</ThemedText><Pressable accessibilityRole="link" onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${selected.coordinates!.latitude},${selected.coordinates!.longitude}`)}><ThemedText type="caption">Open directions ↗</ThemedText></Pressable></View>}
     </>}
+    <ThemedText type="caption">{pins.length} of {ideas.length} places are on the map.</ThemedText>
+    {pins.length === 0 && <ThemedText type="caption">Add an address to a place to see it here.</ThemedText>}
+    {selected && <View style={styles.selected}><ThemedText type="smallBold">{selected.title}</ThemedText><ThemedText type="caption">{selected.address || 'Address not provided'}</ThemedText><Pressable accessibilityRole="link" onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${selected.coordinates!.latitude},${selected.coordinates!.longitude}`)}><ThemedText type="caption">Open directions ↗</ThemedText></Pressable></View>}
   </View>;
 }
 
