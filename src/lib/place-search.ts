@@ -140,3 +140,39 @@ export async function searchPlaces(
   return [...unique.values()].slice(0, 8);
 }
 
+const PLACE_LOOKUP_TIMEOUT_MS = 5000;
+
+/**
+ * Best-effort coordinates for an idea saved without them. Prefers a result whose name matches
+ * exactly, then the first result that has coordinates. Resolves undefined on no match, failure,
+ * or after a short timeout, so saving is never blocked by the lookup.
+ */
+export async function findPlaceCoordinates(
+  name: string,
+  address: string,
+  destination: string,
+): Promise<Coordinates | undefined> {
+  const query = [name, address].map((part) => part.trim()).filter(Boolean).join(', ');
+  if (query.length < 2 || !destination.trim()) return undefined;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(undefined);
+    }, PLACE_LOOKUP_TIMEOUT_MS);
+  });
+  const lookup = searchPlaces(query, destination, { signal: controller.signal })
+    .then((results) => {
+      const withCoordinates = results.filter((result) => result.coordinates);
+      const wanted = normalize(name);
+      return (withCoordinates.find((result) => normalize(result.name) === wanted) ?? withCoordinates[0])?.coordinates;
+    })
+    .catch(() => undefined);
+  try {
+    return await Promise.race([lookup, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+

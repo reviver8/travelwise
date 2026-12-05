@@ -18,7 +18,7 @@ import {
   SUGGEST_TAG_CATEGORY,
 } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
-import { getLocalPlaceSuggestions, searchPlaces, type PlaceSearchResult } from '@/lib/place-search';
+import { findPlaceCoordinates, getLocalPlaceSuggestions, searchPlaces, type PlaceSearchResult } from '@/lib/place-search';
 
 const NOTE_LIMIT = 280;
 const CURRENCY_SYMBOL = /^[¥$€£]\s*|\s*[¥$€£]$/g;
@@ -123,13 +123,18 @@ export default function SuggestScreen() {
     setSaving(true);
     setError(undefined);
     try {
+      // Use the picked place's coordinates when they still match the address. Otherwise look the
+      // place up first (bounded by a short timeout); a miss still saves the idea without a pin.
+      const coordinates = selectedPlace?.coordinates && address.trim() === selectedPlace.address.trim()
+        ? selectedPlace.coordinates
+        : await findPlaceCoordinates(title, address, trip.destination);
       await addIdea({
         title,
         category,
         address: address.trim(),
         price: cost.trim(),
         description: note.trim(),
-        coordinates: selectedPlace && address.trim() === selectedPlace.address.trim() ? selectedPlace.coordinates : undefined,
+        coordinates,
       });
       router.dismissTo('/ideas');
     } catch (caught) {
