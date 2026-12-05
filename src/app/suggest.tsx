@@ -9,7 +9,6 @@ import { ThemedText } from '@/components/themed-text';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTrip } from '@/context/trip-context';
 import {
@@ -86,22 +85,25 @@ export default function SuggestScreen() {
     };
   }, [title, trip.destination, selectedPlace]);
 
+  // Drops the picked result (and the fields it filled in) so the user can pick again or type.
+  const clearPick = () => {
+    setSelectedPlace(undefined);
+    if (!edited.current.address) setAddress('');
+    if (!edited.current.cost) setCost('');
+    if (!edited.current.category) setCategory(undefined);
+  };
+
   const changeQuery = (value: string) => {
     setQuery(value);
     setRemoteResults([]);
     setDuplicateName(undefined);
     setSearchStatus(value.trim().length >= 2 ? 'searching' : 'idle');
-    if (selectedPlace && value !== selectedPlace.name) {
-      setSelectedPlace(undefined);
-      if (!edited.current.address) setAddress('');
-      if (!edited.current.cost) setCost('');
-      if (!edited.current.category) setCategory(undefined);
-    }
+    if (selectedPlace) clearPick();
   };
 
   const selectPlace = (place: PlaceSearchResult) => {
+    // The typed name stays as it is. The picked result is shown as a confirmation line instead.
     setSelectedPlace(place);
-    setQuery(place.name);
     setRemoteResults([]);
     setSearchStatus('idle');
     setDuplicateName(undefined);
@@ -110,8 +112,20 @@ export default function SuggestScreen() {
     if (!edited.current.category && place.tag) setCategory(SUGGEST_TAG_CATEGORY[place.tag]);
   };
 
+  const addressReady = address.trim().length > 0;
+  // The first missing item is named under the button. The button stays disabled until all are set.
+  const missingItem = !title
+    ? 'Name the place to enable Save place.'
+    : !addressReady
+      ? 'Add the address to enable Save place.'
+      : !category
+        ? 'Choose a category to enable Save place.'
+        : !costValid
+          ? 'Enter the cost as a number to enable Save place.'
+          : undefined;
+
   const save = async (allowDuplicate: boolean) => {
-    if (!title || !category || saving || !costValid) return;
+    if (missingItem || !category || saving) return;
     if (!allowDuplicate) {
       const existing = ideas.find((idea) => normalizeName(idea.title) === normalizeName(title));
       if (existing) {
@@ -149,7 +163,7 @@ export default function SuggestScreen() {
       style={[styles.root, { backgroundColor: theme.background }]}>
       <View style={[styles.header, { paddingTop: topInset }]}>
         <ThemedText type="heading" accessibilityRole="header">
-          Suggest a Place
+          Add a place
         </ThemedText>
         <Badge label={tripTag} tone="warning" style={styles.headerBadge} />
         <View style={styles.flex} />
@@ -196,10 +210,22 @@ export default function SuggestScreen() {
                 style={[styles.inputText, { color: theme.text }]}
               />
             </View>
-            {!title && (
-              <ThemedText type="caption" themeColor="textSecondary">
-                Name the place to enable Add to Ideas.
-              </ThemedText>
+            {selectedPlace && (
+              <View style={styles.found}>
+                <ThemedText type="caption" themeColor="textSecondary" style={styles.foundText}>
+                  Found: {selectedPlace.name}, {selectedPlace.address}
+                </ThemedText>
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel="Use a different place"
+                  hitSlop={8}
+                  onPress={clearPick}
+                  style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}>
+                  <ThemedText type="caption" style={[styles.bold, { color: theme.primary }]}>
+                    Use a different place
+                  </ThemedText>
+                </Pressable>
+              </View>
             )}
             {!selectedPlace && (suggestions.length > 0 || !!title) && (
               <View style={styles.suggestions}>
@@ -231,7 +257,7 @@ export default function SuggestScreen() {
           </View>
 
           <View style={styles.field}>
-            <ThemedText type="caption" style={styles.bold}>Street address (optional)</ThemedText>
+            <ThemedText type="caption" style={styles.bold}>Street address</ThemedText>
             <View
               style={[
                 styles.input,
@@ -248,22 +274,17 @@ export default function SuggestScreen() {
                 style={[styles.inputText, { color: theme.text }]}
               />
             </View>
-          </View>
-
-          {selectedPlace && (
-            <Card style={styles.placeCard}>
-              <ThemedText type="smallBold">{selectedPlace.name}</ThemedText>
-              <ThemedText type="caption" themeColor="textSecondary">{selectedPlace.address}</ThemedText>
-              {selectedPlace.coordinates && address.trim() === selectedPlace.address.trim() && (
-                <ThemedText type="caption" themeColor="textSecondary">
-                  Coordinates: {selectedPlace.coordinates.latitude.toFixed(5)}, {selectedPlace.coordinates.longitude.toFixed(5)}
-                </ThemedText>
-              )}
+            {!addressReady && (
+              <ThemedText type="caption" themeColor="warning">
+                Add the address so this place can be shown on the map.
+              </ThemedText>
+            )}
+            {selectedPlace && (
               <ThemedText type="caption" themeColor="textSecondary">
                 {selectedPlace.source === 'openstreetmap' ? 'Location data © OpenStreetMap contributors' : 'Saved place'}
               </ThemedText>
-            </Card>
-          )}
+            )}
+          </View>
 
           <View style={styles.field}>
             <ThemedText type="caption" style={styles.bold}>
@@ -372,6 +393,11 @@ export default function SuggestScreen() {
             {error}
           </ThemedText>
         )}
+        {!duplicateName && !saving && missingItem && (
+          <ThemedText type="caption" themeColor="textSecondary" style={styles.footerError}>
+            {missingItem}
+          </ThemedText>
+        )}
         {duplicateName ? (
           <>
             <ThemedText type="caption" themeColor="warning" style={styles.footerError}>
@@ -402,9 +428,9 @@ export default function SuggestScreen() {
               style={styles.cancel}
             />
             <Button
-              label={saving ? 'Saving…' : 'Add to Ideas'}
+              label={saving ? 'Saving…' : 'Save place'}
               icon="plusCircle"
-              disabled={!title || !category || saving}
+              disabled={!!missingItem || saving}
               onPress={() => save(false)}
               style={styles.submit}
             />
@@ -486,7 +512,17 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: Spacing.one,
   },
-  placeCard: { padding: Spacing.three, gap: Spacing.one },
+  found: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: Spacing.two,
+  },
+  foundText: { flexShrink: 1 },
+  linkButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+  },
   tags: {
     flexDirection: 'row',
     flexWrap: 'wrap',

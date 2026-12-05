@@ -50,7 +50,7 @@ export default function IdeasScreen() {
       title="Ideas"
       floating={
         <Button
-          label="Suggest a Place"
+          label="Add a place"
           icon="addPlace"
           pill
           onPress={() => router.push('/suggest')}
@@ -133,7 +133,7 @@ export default function IdeasScreen() {
 
       {visible.length === 0 && (
         <Card style={styles.empty}>
-          <ThemedText type="smallBold">{ideas.length ? 'No ideas match' : 'Suggest the first idea'}</ThemedText>
+          <ThemedText type="smallBold">{ideas.length ? 'No ideas match' : 'Add your first place'}</ThemedText>
           <ThemedText type="caption" themeColor="textSecondary">
             {ideas.length ? 'Try a different search or category.' : 'Add a place or activity the group could do.'}
           </ThemedText>
@@ -374,7 +374,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     paddingHorizontal: Spacing.three - 4,
-    minHeight: 40,
+    minHeight: 44,
     borderRadius: Radius.small + 2,
     borderWidth: StyleSheet.hairlineWidth,
   },
