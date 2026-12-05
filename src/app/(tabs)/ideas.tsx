@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { CATEGORY_ICON, Icon } from '@/components/icon';
+import { PollForm } from '@/components/poll-form';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar } from '@/components/ui/avatar';
@@ -22,12 +23,20 @@ type Filter = IdeaCategory | 'All';
 
 export default function IdeasScreen() {
   const theme = useTheme();
-  const { ideas, polls, itinerary } = useTrip();
+  const { ideas, polls, itinerary, createPoll } = useTrip();
   // The view mode lives in the URL so other screens can link straight to the map.
   const params = useLocalSearchParams<{ view?: string }>();
   const view: ViewMode = params.view === 'map' ? 'map' : 'cards';
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
+  // The idea whose poll form is open. Nothing is created until the form's Create Poll button.
+  const [pollIdea, setPollIdea] = useState<Idea>();
+  const linkedIdeaIds = new Set(
+    polls.filter((poll) => !poll.resolvedAt).flatMap((poll) => poll.options.map((option) => option.ideaId))
+  );
+  const pollableIdeas = ideas.filter((idea) =>
+    (idea.status === 'open' || idea.status === 'proposed') && !linkedIdeaIds.has(idea.id)
+  );
 
   const q = query.trim().toLowerCase();
   const matchesQuery = (idea: Idea) =>
@@ -133,19 +142,48 @@ export default function IdeasScreen() {
 
       {visible.map((idea) =>
         view === 'cards' ? (
-          <IdeaCard key={idea.id} idea={idea} polls={polls} itinerary={itinerary} />
+          <IdeaCard
+            key={idea.id}
+            idea={idea}
+            polls={polls}
+            itinerary={itinerary}
+            onStartPoll={setPollIdea}
+          />
         ) : (
           <IdeaRow key={idea.id} idea={idea} />
         )
+      )}
+
+      {pollIdea && (
+        <PollForm
+          key={pollIdea.id}
+          idea={pollIdea}
+          ideas={pollableIdeas}
+          onClose={() => setPollIdea(undefined)}
+          onCreate={createPoll}
+          onCreated={(pollId) => {
+            setPollIdea(undefined);
+            router.navigate({ pathname: '/decisions', params: { pollId } });
+          }}
+        />
       )}
     </Screen>
   );
 }
 
-function IdeaCard({ idea, polls, itinerary }: { idea: Idea; polls: ReturnType<typeof useTrip>['polls']; itinerary: ReturnType<typeof useTrip>['itinerary'] }) {
+function IdeaCard({
+  idea,
+  polls,
+  itinerary,
+  onStartPoll,
+}: {
+  idea: Idea;
+  polls: ReturnType<typeof useTrip>['polls'];
+  itinerary: ReturnType<typeof useTrip>['itinerary'];
+  onStartPoll: (idea: Idea) => void;
+}) {
   const theme = useTheme();
-  const { toggleLike, proposeIdea, memberById } = useTrip();
-  const [proposing, setProposing] = useState(false);
+  const { toggleLike, memberById } = useTrip();
   const author = memberById(idea.addedBy);
   const relatedPoll = polls.find((poll) =>
     poll.options.some((option) => option.ideaId === idea.id)
@@ -163,17 +201,6 @@ function IdeaCard({ idea, polls, itinerary }: { idea: Idea; polls: ReturnType<ty
 
   const like = () =>
     toggleLike(idea.id).catch((error) => showError("Couldn't update like", errorMessage(error)));
-  const propose = async () => {
-    setProposing(true);
-    try {
-      const pollId = await proposeIdea(idea.id);
-      router.navigate({ pathname: '/decisions', params: { pollId } });
-    } catch (error) {
-      showError("Couldn't propose idea", errorMessage(error));
-    } finally {
-      setProposing(false);
-    }
-  };
 
   return (
     <Card style={styles.ideaCard}>
@@ -269,11 +296,10 @@ function IdeaCard({ idea, polls, itinerary }: { idea: Idea; polls: ReturnType<ty
             <>
               <Badge label="No poll yet" />
               <Button
-                label={proposing ? 'Starting poll…' : 'Start a Poll'}
+                label="Start a Poll"
                 icon="plusCircle"
                 size="small"
-                disabled={proposing}
-                onPress={propose}
+                onPress={() => onStartPoll(idea)}
               />
             </>
           )}
