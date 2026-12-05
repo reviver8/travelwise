@@ -576,3 +576,8 @@ export async function createPollWithSlot(
     })
   );
 }
+
+/** Removes an idea. Ideas in an open poll or on the itinerary are refused by the database. */
+export async function removeIdea(ideaId: string) {
+  unwrap(await supabase.rpc('remove_idea', { p_idea_id: ideaId }));
+}
