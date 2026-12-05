@@ -41,7 +41,7 @@ export default function DecisionsScreen() {
       (idea.status === 'open' || idea.status === 'proposed') && !linkedIdeaIds.has(idea.id)
     );
     return (
-      <Screen title="Decisions">
+      <Screen title="Polls">
         <PollComposer
           ideas={eligibleIdeas}
           onCancel={() => router.setParams({ compose: '0' })}
@@ -55,7 +55,7 @@ export default function DecisionsScreen() {
   }
 
   return (
-    <Screen title="Decisions">
+    <Screen title="Polls">
       <Button label="New poll" icon="vote" onPress={() => router.setParams({ compose: '1' })} />
       {polls.length > 1 && (
         <ScrollView
@@ -646,9 +646,9 @@ function PollView({
                   label={
                     saving
                       ? 'Saving…'
-                      : needsSchedule
-                        ? 'Close and add winner to itinerary'
-                        : 'Close voting'
+                      : leadingOption?.isSkip
+                        ? 'Close voting'
+                        : 'Close and add winner to itinerary'
                   }
                   icon="checkCircle"
                   disabled={!mayResolve || !chosenWinner || saving ||
