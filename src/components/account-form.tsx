@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
@@ -26,15 +26,32 @@ export function AccountForm({ description }: { description: string }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [emailTaken, setEmailTaken] = useState(false);
+  const [emailBlurred, setEmailBlurred] = useState(false);
 
   const isSignUp = mode === 'sign-up';
   const emailValid = /^\S+@\S+\.\S+$/.test(email.trim());
   const passwordValid = password.length >= MIN_PASSWORD_LENGTH;
-  const canSubmit = emailValid && passwordValid && (!isSignUp || name.trim().length > 0) && !busy;
+  const nameValid = !isSignUp || name.trim().length > 0;
+  const canSubmit = emailValid && passwordValid && nameValid && !busy;
+  const showEmailError = emailBlurred && email.trim().length > 0 && !emailValid;
+
+  // Tells the user what is missing while the submit button is disabled.
+  const missingHint = !nameValid
+    ? 'Enter your name to create an account'
+    : !emailValid && !passwordValid
+      ? `Enter a valid email and a password of at least ${MIN_PASSWORD_LENGTH} characters`
+      : !emailValid
+        ? 'Enter a valid email to continue'
+        : !passwordValid
+          ? `Enter a password of at least ${MIN_PASSWORD_LENGTH} characters`
+          : undefined;
 
   const switchMode = (next: Mode) => {
     setMode(next);
+    setPassword('');
     setError(undefined);
+    setEmailTaken(false);
   };
 
   // On success the auth listener updates the session and the router moves on.
@@ -42,6 +59,7 @@ export function AccountForm({ description }: { description: string }) {
     if (!canSubmit) return;
     setBusy(true);
     setError(undefined);
+    setEmailTaken(false);
     try {
       if (isSignUp) {
         await signUp(name, email, password);
@@ -49,7 +67,9 @@ export function AccountForm({ description }: { description: string }) {
         await signIn(email, password);
       }
     } catch (caught) {
-      setError(errorMessage(caught));
+      const message = errorMessage(caught);
+      setError(message);
+      setEmailTaken(message.includes('An account with this email already exists'));
       setBusy(false);
     }
   };
@@ -87,28 +107,36 @@ export function AccountForm({ description }: { description: string }) {
 
             {isSignUp && (
               <Field
-                label="Your name"
+                label="Name (required)"
                 hint="Shown to your group."
                 value={name}
                 onChangeText={setName}
-                placeholder="Cardin"
+                placeholder="e.g. Alex"
                 autoComplete="name"
                 textContentType="name"
                 returnKeyType="next"
               />
             )}
-            <Field
-              label="Email"
-              value={email}
-              onChangeText={setEmail}
-              placeholder="you@example.com"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-              keyboardType="email-address"
-              textContentType={isSignUp ? 'username' : 'emailAddress'}
-              returnKeyType="next"
-            />
+            <View style={styles.fieldGroup}>
+              <Field
+                label="Email"
+                value={email}
+                onChangeText={setEmail}
+                onBlur={() => setEmailBlurred(true)}
+                placeholder="you@example.com"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
+                keyboardType="email-address"
+                textContentType={isSignUp ? 'username' : 'emailAddress'}
+                returnKeyType="next"
+              />
+              {showEmailError && (
+                <ThemedText type="caption" themeColor="warning">
+                  Enter a valid email address.
+                </ThemedText>
+              )}
+            </View>
             <Field
               label="Password"
               hint={isSignUp ? `At least ${MIN_PASSWORD_LENGTH} characters.` : undefined}
@@ -137,11 +165,28 @@ export function AccountForm({ description }: { description: string }) {
               onPress={submit}
             />
 
+            {!canSubmit && !busy && missingHint && (
+              <ThemedText type="caption" themeColor="textSecondary" style={styles.helper}>
+                {missingHint}
+              </ThemedText>
+            )}
+
             {error && (
               <View style={[styles.error, { backgroundColor: theme.warningSoft }]}>
                 <ThemedText type="caption" themeColor="warning">
                   {error}
                 </ThemedText>
+                {emailTaken && (
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => switchMode('sign-in')}
+                    hitSlop={8}
+                    style={styles.signInInstead}>
+                    <ThemedText type="caption" themeColor="primary" style={styles.signInInsteadText}>
+                      Sign in instead
+                    </ThemedText>
+                  </Pressable>
+                )}
               </View>
             )}
           </Card>
@@ -178,8 +223,24 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     marginTop: Spacing.three,
   },
+  fieldGroup: {
+    gap: Spacing.one + 2,
+  },
+  helper: {
+    textAlign: 'center',
+  },
   error: {
     padding: Spacing.two,
     borderRadius: Radius.small,
+    gap: Spacing.one,
+  },
+  signInInstead: {
+    alignSelf: 'flex-start',
+    minHeight: 32,
+    justifyContent: 'center',
+  },
+  signInInsteadText: {
+    fontWeight: 700,
+    textDecorationLine: 'underline',
   },
 });
