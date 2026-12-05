@@ -172,7 +172,9 @@ const styles = StyleSheet.create({
   },
   minTarget: {
     minHeight: 44,
+    minWidth: 44,
     justifyContent: 'center',
+    alignItems: 'center',
   },
   pressed: {
     opacity: 0.7,
