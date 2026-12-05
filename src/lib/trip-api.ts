@@ -584,3 +584,13 @@ export async function createPollWithSlot(
 export async function removeIdea(ideaId: string) {
   unwrap(await supabase.rpc('remove_idea', { p_idea_id: ideaId }));
 }
+
+/** Puts an idea straight on the itinerary as a confirmed stop. Organizers only. */
+export async function scheduleIdea(ideaId: string, slot: { day: number; start: string; end: string }) {
+  unwrap(await supabase.rpc('schedule_idea', {
+    p_idea_id: ideaId,
+    p_day: slot.day,
+    p_start: slot.start,
+    p_end: slot.end,
+  }));
+}
