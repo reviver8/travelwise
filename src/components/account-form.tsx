@@ -1,5 +1,5 @@
 import { type Href, router } from 'expo-router';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -23,13 +23,17 @@ type AccountFormProps = {
   returnTo?: Href;
   /** Called once a sign-up succeeds, before the session moves the app on. */
   onSignedUp?: () => void;
+  /** Which tab opens first. Defaults to sign-in. */
+  initialMode?: Mode;
+  /** Shown above the form card, such as an invited trip's details. */
+  header?: ReactNode;
 };
 
-export function AccountForm({ description, returnTo, onSignedUp }: AccountFormProps) {
+export function AccountForm({ description, returnTo, onSignedUp, initialMode = 'sign-in', header }: AccountFormProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { signIn, signUp } = useAuth();
-  const [mode, setMode] = useState<Mode>('sign-in');
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -105,6 +109,8 @@ export function AccountForm({ description, returnTo, onSignedUp }: AccountFormPr
           <ThemedText type="small" themeColor="textSecondary">
             {description}
           </ThemedText>
+
+          {header}
 
           <Card style={styles.card}>
             <Segmented<Mode>
@@ -200,6 +206,18 @@ export function AccountForm({ description, returnTo, onSignedUp }: AccountFormPr
                 )}
               </View>
             )}
+
+            {initialMode === 'sign-up' && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => switchMode(isSignUp ? 'sign-in' : 'sign-up')}
+                hitSlop={8}
+                style={styles.signInInstead}>
+                <ThemedText type="caption" themeColor="primary" style={styles.signInInsteadText}>
+                  {isSignUp ? 'Already have an account? Sign in' : 'New here? Create an account'}
+                </ThemedText>
+              </Pressable>
+            )}
           </Card>
         </PageTransition>
       </ScrollView>
@@ -247,7 +265,7 @@ const styles = StyleSheet.create({
   },
   signInInstead: {
     alignSelf: 'flex-start',
-    minHeight: 32,
+    minHeight: 44,
     justifyContent: 'center',
   },
   signInInsteadText: {

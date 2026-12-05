@@ -36,6 +36,21 @@ function dateRange(trip: InvitePreview) {
     : `${formatDate(trip.start_date)} – ${formatDate(trip.end_date)}`;
 }
 
+function TripSummary({ trip }: { trip: InvitePreview }) {
+  const memberLabel = `${trip.member_count} ${trip.member_count === 1 ? 'member' : 'members'}`;
+  return (
+    <View style={styles.summary}>
+      {trip.organizer_name && (
+        <ThemedText type="caption" themeColor="textSecondary">Invited by {trip.organizer_name}</ThemedText>
+      )}
+      <ThemedText type="subtitle" accessibilityRole="header">{trip.trip_name}</ThemedText>
+      {!!trip.destination && <ThemedText themeColor="textSecondary">{trip.destination}</ThemedText>}
+      <ThemedText themeColor="textSecondary">{dateRange(trip)}</ThemedText>
+      <ThemedText themeColor="textSecondary">{memberLabel}</ThemedText>
+    </View>
+  );
+}
+
 export default function JoinTripScreen() {
   const theme = useTheme();
   const { code } = useLocalSearchParams<{ code?: string | string[] }>();
@@ -51,7 +66,7 @@ export default function JoinTripScreen() {
   const [preview, setPreview] = useState<PreviewState>();
   const [, setAccountCreated] = useState(0);
   const previewKey = `${userId ?? ''}:${inviteCode}`;
-  const ready = valid && !loading && !!userId;
+  const ready = valid && !loading;
   const current = preview?.key === previewKey ? preview : undefined;
 
   // Runs before the early returns below so the hook order stays stable.
@@ -72,9 +87,15 @@ export default function JoinTripScreen() {
   }, [ready, inviteCode, previewKey]);
 
   if (joined && status === 'ready') return <Redirect href="/" />;
-  if (valid && !loading && !session) {
+  if (valid && !loading && !session && current?.status === 'ready') {
     return (
       <AccountForm
+        initialMode="sign-up"
+        header={
+          <Card style={styles.summaryCard}>
+            <TripSummary trip={current.trip} />
+          </Card>
+        }
         description="Sign in or create an account to accept your trip invitation."
         returnTo={`/join?code=${inviteCode}`}
         onSignedUp={() => {
@@ -145,14 +166,9 @@ export default function JoinTripScreen() {
   } else if (!trip) {
     body = <ActivityIndicator color={theme.primary} />;
   } else {
-    const memberLabel = `${trip.member_count} ${trip.member_count === 1 ? 'member' : 'members'}`;
     body = (
       <>
-        <View style={styles.summary}>
-          <ThemedText type="subtitle" accessibilityRole="header">{trip.trip_name}</ThemedText>
-          <ThemedText themeColor="textSecondary">{dateRange(trip)}</ThemedText>
-          <ThemedText themeColor="textSecondary">{memberLabel}</ThemedText>
-        </View>
+        <TripSummary trip={trip} />
         {trip.is_member ? (
           <>
             <ThemedText>You&apos;re already in this trip.</ThemedText>
@@ -199,5 +215,6 @@ const styles = StyleSheet.create({
   page: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.three },
   card: { width: '100%', maxWidth: 420, gap: Spacing.three },
   summary: { gap: Spacing.one },
-  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, fontSize: 18, letterSpacing: 2 },
+  summaryCard: { marginTop: Spacing.three },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, minHeight: 44, fontSize: 18, letterSpacing: 2 },
 });

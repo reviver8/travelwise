@@ -525,10 +525,12 @@ export function subscribeToTrip(
 
 export type InvitePreview = {
   trip_name: string;
+  destination: string;
   start_date: string;
   end_date: string;
   member_count: number;
   is_member: boolean;
+  organizer_name: string | null;
 };
 
 /** Trip details for an invite code, shown before the user joins. Throws if no trip matches. */
