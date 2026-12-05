@@ -100,7 +100,7 @@ export default function JoinTripScreen() {
         <ThemedText themeColor="textSecondary">
           {code ? 'This invite link is incomplete. Ask the group to share it again.' : 'Enter the 8-character code the group shared with you.'}
         </ThemedText>
-        {session && (
+        {(
           <>
             <TextInput
               value={typedCode}
