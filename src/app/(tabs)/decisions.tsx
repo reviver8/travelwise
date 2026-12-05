@@ -56,7 +56,7 @@ export default function DecisionsScreen() {
 
   return (
     <Screen title="Decisions">
-      <Button label="Create Poll" icon="vote" onPress={() => router.setParams({ compose: '1' })} />
+      <Button label="New poll" icon="vote" onPress={() => router.setParams({ compose: '1' })} />
       {polls.length > 1 && (
         <ScrollView
           horizontal
@@ -103,6 +103,16 @@ export default function DecisionsScreen() {
       )}
     </Screen>
   );
+}
+
+// The day and time slot a poll is choosing between, with "HH:MM:SS" trimmed to "HH:MM".
+function plannedSlot(poll: Poll) {
+  if (poll.plannedDay == null || !poll.plannedStart || !poll.plannedEnd) return undefined;
+  return {
+    day: poll.plannedDay,
+    start: poll.plannedStart.slice(0, 5),
+    end: poll.plannedEnd.slice(0, 5),
+  };
 }
 
 function EmptyPollCard({ title, caption }: { title: string; caption: string }) {
@@ -237,7 +247,7 @@ function PollComposer({
       </ThemedText>
       {error && <ThemedText type="caption" themeColor="warning">{error}</ThemedText>}
       <Button
-        label={saving ? 'Publishing…' : 'Publish Poll'}
+        label={saving ? 'Creating…' : 'Create poll'}
         icon="vote"
         disabled={!canPublish}
         onPress={submit}
@@ -259,7 +269,6 @@ function PollView({
   const {
     castVote,
     cancelPoll,
-    closePollVoting,
     deletePoll,
     resolvePoll,
     userId,
@@ -282,9 +291,11 @@ function PollView({
   const [now, setNow] = useState(() => Date.now());
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const [winner, setWinner] = useState<string>();
-  const [day, setDay] = useState(itinerary[0]?.day ?? 1);
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
+  // The close schedule starts from the poll's planned slot when it has one; the organizer can change it.
+  const slot = plannedSlot(poll);
+  const [day, setDay] = useState(slot?.day ?? itinerary[0]?.day ?? 1);
+  const [start, setStart] = useState(slot?.start ?? '');
+  const [end, setEnd] = useState(slot?.end ?? '');
   // Inline two-step confirmation for closing voting: first press asks, second press resolves.
   const [confirmingClose, setConfirmingClose] = useState<string>();
   useEffect(() => {
@@ -389,11 +400,6 @@ function PollView({
         .finally(() => setSaving(false));
     });
   };
-  const requestClose = () => confirmPollAction(
-    'Close voting',
-    'Members can no longer vote. You can still confirm and schedule the result.',
-    closePollVoting
-  );
   const requestCancellation = () => confirmPollAction(
     'Cancel poll',
     'Voting will end and its ideas can be used in new polls.',
@@ -442,6 +448,11 @@ function PollView({
           )}
         </View>
         <ThemedText type="heading">{poll.question}</ThemedText>
+        {slot && (
+          <ThemedText type="caption" themeColor="textSecondary">
+            Day {slot.day} · {slot.start} to {slot.end}
+          </ThemedText>
+        )}
         <View style={[styles.pollFooter, { borderTopColor: theme.border }]}>
           <View>
             <ThemedText type="caption" themeColor="textSecondary">Created by</ThemedText>
@@ -604,9 +615,11 @@ function PollView({
                 </>
               )}
               <ThemedText type="caption" themeColor="textSecondary">
-                {needsSchedule
-                  ? 'This closes voting for everyone and adds the winning idea to the itinerary.'
-                  : 'This closes voting for everyone. Nothing will be added to the itinerary.'}
+                {!chosenWinner
+                  ? 'Pick a winner by voting first.'
+                  : needsSchedule
+                    ? 'This closes voting for everyone and adds the winning place to the itinerary on the day and time below.'
+                    : 'This closes voting for everyone. Nothing will be added to the itinerary.'}
               </ThemedText>
               {confirming ? (
                 <Card style={styles.confirmBox}>
@@ -634,11 +647,10 @@ function PollView({
                     saving
                       ? 'Saving…'
                       : needsSchedule
-                        ? 'Close voting and schedule'
+                        ? 'Close and add winner to itinerary'
                         : 'Close voting'
                   }
                   icon="checkCircle"
-                  variant="secondary"
                   disabled={!mayResolve || !chosenWinner || saving ||
                     (needsSchedule && (!scheduleIsValid || !!scheduleConflict))}
                   onPress={confirmWinner}
@@ -648,9 +660,6 @@ function PollView({
                 <ThemedText type="caption" themeColor="textSecondary">
                   {open ? 'A winner can be confirmed after the first vote.' : 'No votes were cast. Cancel this poll to make its ideas available again.'}
                 </ThemedText>
-              )}
-              {open && (
-                <Button label="Close Voting" variant="outline" disabled={saving} onPress={requestClose} />
               )}
               <Button label="Cancel Poll" variant="outline" disabled={saving} onPress={requestCancellation} />
             </>
