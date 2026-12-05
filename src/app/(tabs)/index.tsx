@@ -6,7 +6,7 @@ import { Icon, type IconName } from '@/components/icon';
 import { CreateTripForm } from '@/components/create-trip-form';
 import { Screen, SectionHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { AvatarStack } from '@/components/ui/avatar';
+import { Avatar, AvatarStack } from '@/components/ui/avatar';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -84,7 +84,7 @@ export default function OverviewScreen() {
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string>();
   // A removal starts as a confirmation on one member's row. Only "Yes, remove" sends the request.
-  const [membersOpen, setMembersOpen] = useState(true);
+  const [membersOpen, setMembersOpen] = useState(false);
   const [removal, setRemoval] = useState<{ tripId: string; memberId: string; removing: boolean }>();
   const [memberError, setMemberError] = useState<string>();
   const [planStatus, setPlanStatus] = useState<{ tripId: string; text: string }>();
@@ -424,32 +424,38 @@ export default function OverviewScreen() {
         title="Trip Members"
         badge={<Badge label={String(members.length)} />}
         trailing={
-          <View style={styles.headerActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: membersOpen }}
-              onPress={() => setMembersOpen((open) => !open)}
-              hitSlop={8}
-              style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
-              <ThemedText type="caption" themeColor="primary" style={styles.bold}>
-                {membersOpen ? 'Hide members' : 'Show members'}
-              </ThemedText>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={invite}
-              hitSlop={8}
-              style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
-              <Icon name="invite" size={13} color={theme.primary} />
-              <ThemedText type="caption" themeColor="primary" style={styles.bold}>
-                Invite
-              </ThemedText>
-            </Pressable>
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={invite}
+            hitSlop={8}
+            style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+            <Icon name="invite" size={13} color={theme.primary} />
+            <ThemedText type="caption" themeColor="primary" style={styles.bold}>
+              Invite
+            </ThemedText>
+          </Pressable>
         }
       />
       <Card style={styles.membersCard}>
-        <AvatarStack members={members} size={40} max={6} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={membersOpen ? 'Hide trip members' : 'Show trip members'}
+          accessibilityState={{ expanded: membersOpen }}
+          onPress={() => setMembersOpen((open) => !open)}
+          style={({ pressed }) => [styles.memberDropdown, pressed && styles.pressed]}>
+          <AvatarStack members={members} size={36} max={5} />
+          <ThemedText type="smallBold" style={styles.flex}>
+            {members.length} {members.length === 1 ? 'member' : 'members'}
+          </ThemedText>
+          <ThemedText type="caption" themeColor="primary" style={styles.bold}>
+            {membersOpen ? 'Hide' : 'Show'}
+          </ThemedText>
+          <Icon
+            name={membersOpen ? 'chevronDown' : 'chevronRight'}
+            size={14}
+            color={theme.primary}
+          />
+        </Pressable>
         <View style={styles.membersMeta}>
           {organizer && (
             <ThemedText type="caption" themeColor="textSecondary">
@@ -471,6 +477,7 @@ export default function OverviewScreen() {
           return (
             <View key={member.id} style={styles.memberRow}>
               <View style={styles.memberLine}>
+                <Avatar member={member} size={36} />
                 <ThemedText type="smallBold" style={styles.flex} numberOfLines={1}>
                   {member.name}
                   {isMe ? ' (you)' : ''}
@@ -879,7 +886,6 @@ const styles = StyleSheet.create({
     gap: Spacing.one + 2,
     marginTop: Spacing.one,
   },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   link: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -895,13 +901,15 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   membersCard: {
+    gap: Spacing.two,
+  },
+  memberDropdown: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.three,
+    gap: Spacing.two,
+    minHeight: 44,
   },
   membersMeta: {
-    alignItems: 'flex-end',
     gap: Spacing.one,
     flexShrink: 1,
   },
