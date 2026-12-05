@@ -16,6 +16,7 @@ import { errorMessage, useTrip } from '@/context/trip-context';
 import { isPollOpen, timeUntil, type Idea, type Poll } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
 import { confirmAction } from '@/lib/alert';
+import { reinstatePoll } from '@/lib/trip-api';
 
 export default function DecisionsScreen() {
   const { pollId, compose } = useLocalSearchParams<{ pollId?: string; compose?: string }>();
@@ -386,6 +387,24 @@ function PollView({
     'This removes the poll for everyone in the trip. Confirmed itinerary stops will stay on the schedule.',
     deletePoll
   );
+  // Cancelled polls are stamped resolved, so they are reinstatable by cancellation rather than by status.
+  const canReinstate = isOrganizer && !poll.winningOptionId && (
+    !!poll.cancelledAt || (!poll.resolvedAt && !open)
+  );
+  const reinstate = async () => {
+    if (saving) return;
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      await reinstatePoll(poll.id);
+      setMessage({ text: 'Poll reinstated. Voting is open for three days.' });
+    } catch (error) {
+      setMessage({ text: errorMessage(error), error: true });
+    } finally {
+      setSaving(false);
+      void refresh();
+    }
+  };
 
   return (
     <>
@@ -643,6 +662,9 @@ function PollView({
             </ThemedText>
           )}
         </Card>
+      )}
+      {canReinstate && (
+        <Button label="Reinstate poll" icon="vote" disabled={saving} onPress={reinstate} />
       )}
       {isOrganizer && !open && (
         <Button label="Delete Poll" variant="outline" disabled={saving} onPress={requestDeletion} />

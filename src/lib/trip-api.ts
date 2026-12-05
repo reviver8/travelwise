@@ -541,3 +541,8 @@ export async function listMyTrips() {
     await supabase.from('trips').select('id, name').order('name')
   );
 }
+
+/** Reopens a cancelled poll, or one whose voting closed without a winner. Organizers only. */
+export async function reinstatePoll(pollId: string) {
+  unwrap(await supabase.rpc('reinstate_poll', { p_poll_id: pollId }));
+}
