@@ -267,6 +267,8 @@ function PollView({
   const [day, setDay] = useState(itinerary[0]?.day ?? 1);
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  // Inline two-step confirmation for closing voting: first press asks, second press resolves.
+  const [confirmingClose, setConfirmingClose] = useState<string>();
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
@@ -340,17 +342,20 @@ function PollView({
     }
   };
 
+  // The confirmation is tied to one winner and schedule, so changing either asks again.
+  const confirmKey = `${chosenWinner ?? ''}|${day}|${start}|${end}`;
+  const confirming = open && confirmingClose === confirmKey;
+  // Closing open voting asks for an inline confirmation first; no native dialog is used.
   const confirmWinner = () => {
     if (open) {
-      confirmAction(
-        'End voting now?',
-        `${votedCount} of ${members.length} members have voted. This closes voting and confirms your choice.`,
-        'Confirm winner',
-        () => void resolveWinner()
-      );
+      setConfirmingClose(confirmKey);
     } else {
       void resolveWinner();
     }
+  };
+  const resolveAfterConfirm = () => {
+    setConfirmingClose(undefined);
+    void resolveWinner();
   };
 
   const confirmPollAction = (
@@ -438,7 +443,7 @@ function PollView({
                 <View style={styles.optionTop}>
                   <View style={styles.optionTags}>
                     {won && <Badge label="Winner" icon="checkCircle" tone="primary" />}
-                    {option.isSkip && <Badge label="Skip" tone="neutral" />}
+                    {option.isSkip && <Badge label="Don't schedule" tone="neutral" />}
                   </View>
                   <View
                     style={[
@@ -562,20 +567,47 @@ function PollView({
                   )}
                 </>
               )}
-              <Button
-                label={
-                  saving
-                    ? 'Saving…'
-                    : needsSchedule
-                      ? 'Confirm & Schedule'
-                      : 'Confirm Result'
-                }
-                icon="checkCircle"
-                variant="secondary"
-                disabled={!mayResolve || !chosenWinner || saving ||
-                  (needsSchedule && (!scheduleIsValid || !!scheduleConflict))}
-                onPress={confirmWinner}
-              />
+              <ThemedText type="caption" themeColor="textSecondary">
+                {needsSchedule
+                  ? 'This closes voting for everyone and adds the winning idea to the itinerary.'
+                  : 'This closes voting for everyone. Nothing will be added to the itinerary.'}
+              </ThemedText>
+              {confirming ? (
+                <Card style={styles.confirmBox}>
+                  <ThemedText type="smallBold">Confirm: close voting for everyone?</ThemedText>
+                  <View style={styles.confirmRow}>
+                    <Button
+                      label={needsSchedule ? 'Yes, close and schedule' : 'Yes, close voting'}
+                      icon="checkCircle"
+                      disabled={saving}
+                      onPress={resolveAfterConfirm}
+                      style={styles.flexButton}
+                    />
+                    <Button
+                      label="Cancel"
+                      variant="outline"
+                      disabled={saving}
+                      onPress={() => setConfirmingClose(undefined)}
+                      style={styles.flexButton}
+                    />
+                  </View>
+                </Card>
+              ) : (
+                <Button
+                  label={
+                    saving
+                      ? 'Saving…'
+                      : needsSchedule
+                        ? 'Close voting and schedule'
+                        : 'Close voting'
+                  }
+                  icon="checkCircle"
+                  variant="secondary"
+                  disabled={!mayResolve || !chosenWinner || saving ||
+                    (needsSchedule && (!scheduleIsValid || !!scheduleConflict))}
+                  onPress={confirmWinner}
+                />
+              )}
               {!leaders.length && (
                 <ThemedText type="caption" themeColor="textSecondary">
                   {open ? 'A winner can be confirmed after the first vote.' : 'No votes were cast. Cancel this poll to make its ideas available again.'}
@@ -683,11 +715,16 @@ const styles = StyleSheet.create({
   fill: { height: '100%', borderRadius: Radius.pill },
   actions: { gap: Spacing.two, marginTop: Spacing.two },
   choice: {
+    minHeight: 44,
+    justifyContent: 'center',
     borderWidth: 1,
     borderRadius: Radius.pill,
     paddingHorizontal: Spacing.two,
     paddingVertical: Spacing.one,
   },
+  confirmBox: { gap: Spacing.two },
+  confirmRow: { flexDirection: 'row', gap: Spacing.two },
+  flexButton: { flex: 1 },
   timeFields: { flexDirection: 'row', gap: Spacing.two },
   resolved: { marginTop: Spacing.two },
   composer: { gap: Spacing.two },
