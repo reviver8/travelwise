@@ -33,6 +33,8 @@ export default function IdeasScreen() {
   const [filter, setFilter] = useState<Filter>('All');
   // The idea whose poll form is open. Nothing is created until the form's Create Poll button.
   const [pollIdea, setPollIdea] = useState<Idea>();
+  // The form also opens with nothing pre-selected (Compare Ideas in a Poll), which has no starting idea.
+  const [pollOpen, setPollOpen] = useState(false);
   const linkedIdeaIds = new Set(
     polls.filter((poll) => !poll.resolvedAt).flatMap((poll) => poll.options.map((option) => option.ideaId))
   );
@@ -73,7 +75,7 @@ export default function IdeasScreen() {
           label="Compare Ideas in a Poll"
           icon="vote"
           variant="outline"
-          onPress={() => { const first = pollableIdeas[0]; if (first) setPollIdea(first); }}
+          onPress={() => { setPollIdea(undefined); setPollOpen(true); }}
         />
       )}
 
@@ -149,7 +151,7 @@ export default function IdeasScreen() {
             idea={idea}
             polls={polls}
             itinerary={itinerary}
-            onStartPoll={setPollIdea}
+            onStartPoll={(idea) => { setPollIdea(idea); setPollOpen(true); }}
           />
         ) : (
           <IdeaRow key={idea.id} idea={idea} />
@@ -158,14 +160,15 @@ export default function IdeasScreen() {
 
       <View style={styles.listEnd} />
 
-      {pollIdea && (
+      {pollOpen && (
         <PollForm
-          key={pollIdea.id}
+          key={pollIdea?.id ?? 'compare'}
           idea={pollIdea}
           ideas={pollableIdeas}
-          onClose={() => setPollIdea(undefined)}
+          onClose={() => { setPollOpen(false); setPollIdea(undefined); }}
           onCreate={createPoll}
           onCreated={(pollId) => {
+            setPollOpen(false);
             setPollIdea(undefined);
             router.navigate({ pathname: '/decisions', params: { pollId } });
           }}
