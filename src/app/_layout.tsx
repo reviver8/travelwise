@@ -58,7 +58,8 @@ function AppStack() {
   return (
     <>
       <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Protected guard={hasTrip}>
+        {/* Explicit redirects: without them, a guard flip can fall back to the unguarded /join screen. */}
+        <Stack.Protected guard={hasTrip} redirectTo={signedIn ? '/welcome' : '/sign-in'}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen
             name="suggest"
@@ -70,10 +71,10 @@ function AppStack() {
             }}
           />
         </Stack.Protected>
-        <Stack.Protected guard={signedIn && !hasTrip}>
+        <Stack.Protected guard={signedIn && !hasTrip} redirectTo={hasTrip ? '/' : '/sign-in'}>
           <Stack.Screen name="welcome" />
         </Stack.Protected>
-        <Stack.Protected guard={!signedIn}>
+        <Stack.Protected guard={!signedIn} redirectTo={hasTrip ? '/' : '/welcome'}>
           <Stack.Screen name="sign-in" />
         </Stack.Protected>
         <Stack.Screen name="operations" />
