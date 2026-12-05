@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
 import { CATEGORY_ICON, Icon } from '@/components/icon';
 import { Screen } from '@/components/screen';
@@ -24,6 +24,28 @@ import {
 import { showError } from '@/lib/alert';
 import { useTheme } from '@/hooks/use-theme';
 
+const pad = (value: number) => String(value).padStart(2, '0');
+
+/** Device-local date as an ISO string, e.g. "2027-05-14". */
+function localIsoDate(now: Date) {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** Trip day number (1-based) for today's device date, or undefined when outside the trip. */
+function todayDayNumber(startDate: string, endDate: string, now: Date) {
+  const today = localIsoDate(now);
+  if (today < startDate || today > endDate) return undefined;
+  const toUtc = (iso: string) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+  return Math.round((toUtc(today) - toUtc(startDate)) / 86400000) + 1;
+}
+
+/** Adds minutes to an "HH:MM" time. Returns undefined when the result passes 23:59. */
+function shiftTime(time: string, minutes: number) {
+  const total = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + minutes;
+  if (total > 23 * 60 + 59) return undefined;
+  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+}
+
 const STATUS: Record<ItineraryStatus, { label: string; tone: BadgeTone; icon: 'check' | 'vote' | 'clock' }> = {
   confirmed: { label: 'Confirmed', tone: 'primary', icon: 'check' },
   pending: { label: 'Pending Vote', tone: 'warning', icon: 'vote' },
@@ -32,13 +54,16 @@ const STATUS: Record<ItineraryStatus, { label: string; tone: BadgeTone; icon: 'c
 
 export default function ItineraryScreen() {
   const theme = useTheme();
-  const { itinerary } = useTrip();
+  const { itinerary, trip } = useTrip();
   const params = useLocalSearchParams<{ day?: string }>();
   const requestedDay = Number(params.day);
-  // Start on the first day that has plans.
+  const now = new Date();
+  const todayNumber = todayDayNumber(trip.startDate, trip.endDate, now);
+  const todayDay = itinerary.some((entry) => entry.day === todayNumber) ? todayNumber : undefined;
+  // Open on the requested day, else today when inside the trip, else the first day with plans.
   const dayNumber = itinerary.some((entry) => entry.day === requestedDay)
     ? requestedDay
-    : itinerary.find((entry) => entry.items.length > 0)?.day ?? 1;
+    : todayDay ?? itinerary.find((entry) => entry.items.length > 0)?.day ?? 1;
   const day = itinerary.find((entry) => entry.day === dayNumber) ?? itinerary[0];
 
   return (
@@ -64,6 +89,7 @@ export default function ItineraryScreen() {
                 type="caption"
                 style={[styles.bold, { color: selected ? theme.onPrimary : theme.text }]}>
                 Day {entry.day}
+                {entry.day === todayDay ? ' · Today' : ''}
               </ThemedText>
               <ThemedText
                 type="caption"
@@ -75,7 +101,7 @@ export default function ItineraryScreen() {
         })}
       </ScrollView>
 
-      {day.items.length === 0 ? <EmptyDay day={day} /> : <DayPlan day={day} />}
+      {day.items.length === 0 ? <EmptyDay day={day} /> : <DayPlan day={day} isToday={day.day === todayDay} now={now} />}
     </Screen>
   );
 }
@@ -101,9 +127,12 @@ function EmptyDay({ day }: { day: ItineraryDay }) {
   );
 }
 
-function DayPlan({ day }: { day: ItineraryDay }) {
+function DayPlan({ day, isToday, now }: { day: ItineraryDay; isToday: boolean; now: Date }) {
   const theme = useTheme();
   const { members, polls, votesByPoll, memberById, ideas } = useTrip();
+  const nowTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const currentIndex = isToday ? day.items.findIndex((it) => it.startTime <= nowTime && nowTime < it.endTime) : -1;
+  const nextIndex = isToday && currentIndex < 0 ? day.items.findIndex((it) => it.startTime > nowTime) : -1;
 
   return (
     <>
@@ -162,6 +191,10 @@ function DayPlan({ day }: { day: ItineraryDay }) {
           <TimelineItem
             key={item.id}
             item={item}
+            dayItems={day.items}
+            index={index}
+            ended={isToday && item.endTime <= nowTime}
+            marker={index === currentIndex ? 'Now' : index === nextIndex ? 'Next up' : undefined}
             isLast={index === day.items.length - 1}
             polls={polls}
             votesByPoll={votesByPoll}
@@ -176,6 +209,10 @@ function DayPlan({ day }: { day: ItineraryDay }) {
 
 function TimelineItem({
   item,
+  dayItems,
+  index,
+  ended,
+  marker,
   isLast,
   polls,
   votesByPoll,
@@ -183,6 +220,10 @@ function TimelineItem({
   ideas,
 }: {
   item: ItineraryItem;
+  dayItems: ItineraryItem[];
+  index: number;
+  ended: boolean;
+  marker?: string;
   isLast: boolean;
   polls: ReturnType<typeof useTrip>['polls'];
   votesByPoll: ReturnType<typeof useTrip>['votesByPoll'];
@@ -190,7 +231,57 @@ function TimelineItem({
   ideas: ReturnType<typeof useTrip>['ideas'];
 }) {
   const theme = useTheme();
-  const { isOrganizer, removeItineraryStop } = useTrip();
+  const { isOrganizer, removeItineraryStop, rescheduleItineraryStop, itinerary } = useTrip();
+  const [shifting, setShifting] = useState(false);
+  const [shiftError, setShiftError] = useState<string>();
+  const [shiftDone, setShiftDone] = useState<string>();
+  const shiftLater = async (minutes: number) => {
+    if (shifting) return;
+    setShiftError(undefined);
+    setShiftDone(undefined);
+    const dayNumber = itinerary.find((entry) => entry.items.some((stop) => stop.id === item.id))?.day;
+    if (!dayNumber) return;
+    const moves = dayItems.slice(index).map((stop) => ({
+      id: stop.id,
+      start: shiftTime(stop.startTime, minutes),
+      end: shiftTime(stop.endTime, minutes),
+    }));
+    if (moves.some((move) => !move.start || !move.end)) {
+      setShiftError('That would push a stop past midnight.');
+      return;
+    }
+    setShifting(true);
+    try {
+      // Last stop first, so no step overlaps the next stop.
+      for (const move of [...moves].reverse()) {
+        await rescheduleItineraryStop(move.id, { day: dayNumber, start: move.start!, end: move.end! });
+      }
+      setShiftDone(`Moved ${moves.length} ${moves.length === 1 ? 'stop' : 'stops'} by ${minutes} minutes.`);
+    } catch (cause) {
+      setShiftError(errorMessage(cause));
+    } finally {
+      setShifting(false);
+    }
+  };
+  const copyAddress = async () => {
+    try {
+      if (Platform.OS === 'web') {
+        await navigator.clipboard.writeText(item.address);
+      } else {
+        await Share.share({ message: item.address });
+      }
+    } catch (error) {
+      showError('Unable to copy address', errorMessage(error));
+    }
+  };
+  const editorRef = useRef<{ scrollIntoView?: (options: object) => void } | null>(null);
+  const startEditing = () => {
+    setEditing(true);
+    setTimeout(() => {
+      const node = editorRef.current;
+      if (Platform.OS === 'web') node?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  };
   const [editing, setEditing] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -232,6 +323,17 @@ function TimelineItem({
     : STATUS[item.status];
   const dotColor = showPendingStatus ? theme.warning : theme.primary;
   const directionsUrl = item.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.address)}` : undefined;
+  const walkingUrl = item.address
+    ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(item.address)}&travelmode=walking`
+    : undefined;
+  const openWalking = async () => {
+    if (!walkingUrl) return;
+    try {
+      await Linking.openURL(walkingUrl);
+    } catch (error) {
+      showError('Unable to open directions', errorMessage(error));
+    }
+  };
   const openDirections = async () => {
     if (!directionsUrl) return;
     try {
@@ -259,12 +361,16 @@ function TimelineItem({
           style={[
             styles.itemCard,
             showPendingStatus && { borderLeftWidth: 3, borderLeftColor: theme.warning },
+            ended && styles.ended,
           ]}>
           <View style={styles.rowBetween}>
             <ThemedText type="mono" themeColor={showPendingStatus ? 'warning' : 'textSecondary'}>
               {item.start} – {item.end}
             </ThemedText>
-            {status && <Badge label={status.label} icon={status.icon} tone={status.tone} />}
+            <View style={styles.inline}>
+              {!!marker && <Badge label={marker} tone="primary" />}
+              {status && <Badge label={status.label} icon={status.icon} tone={status.tone} />}
+            </View>
           </View>
           <ThemedText type="heading">{item.title}</ThemedText>
           <View style={styles.metaRow}>
@@ -287,6 +393,12 @@ function TimelineItem({
                 <Icon name="openExternal" size={12} color={theme.primary} />
             </Pressable>
           )}
+          {!!item.address && (
+            <View style={styles.actionRow}>
+              <Button label="Directions" icon="openExternal" size="small" variant="outline" style={styles.touch} onPress={openWalking} />
+              <Button label="Copy address" size="small" variant="outline" style={styles.touch} onPress={copyAddress} />
+            </View>
+          )}
           {!!item.price && (
             <ThemedText type="caption" themeColor="primary">
               {item.price}
@@ -298,8 +410,23 @@ function TimelineItem({
 
           {isOrganizer && item.status === 'confirmed' && !editing && !confirmRemove && (
             <View style={styles.actionRow}>
-              <Button label="Edit schedule" size="small" variant="outline" style={styles.touch} onPress={() => setEditing(true)} />
+              <Button label="Edit schedule" size="small" variant="outline" style={styles.touch} onPress={startEditing} />
               <Button label="Remove stop" size="small" variant="secondary" style={styles.touch} onPress={() => setConfirmRemove(true)} />
+            </View>
+          )}
+          {isOrganizer && !editing && !confirmRemove && (
+            <View style={styles.editor}>
+              <ThemedText type="smallBold">Running late</ThemedText>
+              <View style={styles.actionRow}>
+                <Button label="+15 min" size="small" variant="outline" style={styles.touch} disabled={shifting} onPress={() => shiftLater(15)} />
+                <Button label="+30 min" size="small" variant="outline" style={styles.touch} disabled={shifting} onPress={() => shiftLater(30)} />
+              </View>
+              {!!shiftError && (
+                <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">{shiftError}</ThemedText>
+              )}
+              {!!shiftDone && (
+                <ThemedText type="caption" themeColor="textSecondary" accessibilityLiveRegion="polite">{shiftDone}</ThemedText>
+              )}
             </View>
           )}
           {isOrganizer && confirmRemove && (
@@ -321,7 +448,11 @@ function TimelineItem({
               </View>
             </View>
           )}
-          {isOrganizer && editing && <StopEditor item={item} onCancel={() => setEditing(false)} />}
+          {isOrganizer && editing && (
+            <View ref={(node) => { editorRef.current = node as unknown as { scrollIntoView?: (options: object) => void } | null; }}>
+              <StopEditor item={item} onCancel={() => setEditing(false)} />
+            </View>
+          )}
 
           {pending && pollIsLive && relatedPoll && (
             <VotingStatus poll={relatedPoll} votes={votesByPoll[relatedPoll.id] ?? {}} />
@@ -472,6 +603,7 @@ const styles = StyleSheet.create({
   editorDay: { minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.two, paddingVertical: Spacing.two, borderRadius: Radius.pill },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' },
   touch: { minHeight: 44 },
+  ended: { opacity: 0.55 },
   flex: {
     flex: 1,
   },
