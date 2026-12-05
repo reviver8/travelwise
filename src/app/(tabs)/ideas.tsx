@@ -397,7 +397,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.one + 2,
     paddingHorizontal: Spacing.three - 4,
-    minHeight: 30,
+    minHeight: 44,
     borderRadius: Radius.pill,
   },
   mapCard: {
@@ -460,7 +460,10 @@ const styles = StyleSheet.create({
   like: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: Spacing.one + 2,
+    minHeight: 44,
+    minWidth: 44,
   },
   ideaRow: {
     flexDirection: 'row',

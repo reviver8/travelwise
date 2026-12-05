@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.small,
   },
   small: {
-    minHeight: 28,
+    minHeight: 44,
     paddingHorizontal: 10,
     gap: Spacing.one,
     borderRadius: Radius.small,

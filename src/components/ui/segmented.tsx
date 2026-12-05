@@ -49,7 +49,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.one + 2,
-    minHeight: 32,
+    minHeight: 44,
     borderRadius: Radius.small,
   },
   selected: {
