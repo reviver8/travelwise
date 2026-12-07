@@ -5,13 +5,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
+import { TripLimitNotice } from '@/components/trip-limit-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Radius, Spacing } from '@/constants/theme';
 import { errorMessage, useTripState } from '@/context/trip-context';
 import { useTheme } from '@/hooks/use-theme';
-import { listMyTrips } from '@/lib/trip-api';
+import { fetchPlanStatus, listMyTrips, type PlanStatus } from '@/lib/trip-api';
 
 type TripSummary = { id: string; name: string };
 
@@ -22,6 +23,7 @@ export default function TripsScreen() {
   const { data, switchTrip } = useTripState();
   const currentId = data?.trip.id;
   const [trips, setTrips] = useState<TripSummary[]>();
+  const [plan, setPlan] = useState<PlanStatus>();
   const [error, setError] = useState<string>();
   const [switchingId, setSwitchingId] = useState<string>();
 
@@ -34,10 +36,18 @@ export default function TripsScreen() {
       .catch((caught) => {
         if (active) setError(errorMessage(caught));
       });
+    // The plan decides whether the upgrade prompt shows. Without it, the create form still enforces the limit.
+    fetchPlanStatus()
+      .then((status) => {
+        if (active) setPlan(status);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, []);
+
+  const atTripLimit = !!plan && !plan.isPremium && plan.organizedTrips >= plan.freeTripLimit;
 
   const open = async (id: string) => {
     if (switchingId) return;
@@ -61,6 +71,7 @@ export default function TripsScreen() {
     <View style={styles.actions}>
       <Button label="Create a trip" icon="addPlace" onPress={() => router.push('/new-trip')} />
       <Button label="Join a trip" icon="invite" variant="outline" onPress={() => router.push('/join')} />
+      <Button label="Your plan" variant="soft" onPress={() => router.push('/plan')} />
     </View>
   );
 
@@ -88,6 +99,8 @@ export default function TripsScreen() {
         </View>
 
         {actions}
+
+        {atTripLimit && <TripLimitNotice />}
 
         {error && (
           <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">

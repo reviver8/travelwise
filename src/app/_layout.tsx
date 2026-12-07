@@ -88,6 +88,7 @@ function AppStack() {
         <Stack.Protected guard={signedIn} redirectTo="/sign-in">
           <Stack.Screen name="new-trip" />
           <Stack.Screen name="trips" />
+          <Stack.Screen name="plan" />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn} redirectTo={hasTrip ? '/' : '/welcome'}>
           <Stack.Screen name="sign-in" />

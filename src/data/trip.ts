@@ -67,6 +67,8 @@ export type Poll = {
   id: string;
   question: string;
   createdBy: string;
+  /** ISO timestamp when the poll was created. */
+  createdAt?: string;
   /** ISO timestamp. */
   closesAt: string;
   /** Day and time slot the group is choosing between, when the poll was created with one. */

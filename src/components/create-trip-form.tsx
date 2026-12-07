@@ -6,7 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Spacing } from '@/constants/theme';
+import { TripLimitNotice } from '@/components/trip-limit-notice';
 import { errorMessage, useTripState } from '@/context/trip-context';
+import { isTripLimitError } from '@/lib/trip-api';
 
 export function CreateTripForm({ onCreated }: { onCreated?: () => void }) {
   const { createTrip } = useTripState();
@@ -16,12 +18,14 @@ export function CreateTripForm({ onCreated }: { onCreated?: () => void }) {
   const [endDate, setEndDate] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const [limitReached, setLimitReached] = useState(false);
   const canCreate = !saving && !!name.trim() && !!destination.trim() && !!startDate.trim() && !!endDate.trim();
 
   const create = async () => {
     if (!canCreate) return;
     setSaving(true);
     setError(undefined);
+    setLimitReached(false);
     try {
       await createTrip({
         name: name.trim(),
@@ -31,7 +35,8 @@ export function CreateTripForm({ onCreated }: { onCreated?: () => void }) {
       });
       onCreated?.();
     } catch (caught) {
-      setError(errorMessage(caught));
+      if (isTripLimitError(caught)) setLimitReached(true);
+      else setError(errorMessage(caught));
     } finally {
       setSaving(false);
     }
@@ -95,6 +100,7 @@ export function CreateTripForm({ onCreated }: { onCreated?: () => void }) {
         disabled={!canCreate}
         onPress={create}
       />
+      {limitReached && <TripLimitNotice />}
       {error && (
         <ThemedText type="caption" themeColor="warning" accessibilityLiveRegion="polite">
           {error}

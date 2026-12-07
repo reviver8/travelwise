@@ -23,6 +23,7 @@ const labels = {
   member_removed: 'Members removed',
   idea_removed: 'Ideas removed',
   stop_removed: 'Stops removed',
+  reminder_sent: 'Reminders sent',
 } as const;
 type EventType = keyof typeof labels;
 type Activity = {
@@ -41,6 +42,7 @@ const rowLabels: Record<EventType, string> = {
   member_removed: 'Member removed',
   idea_removed: 'Idea removed',
   stop_removed: 'Stop removed',
+  reminder_sent: 'Reminder sent',
 };
 
 function eventLabel(type: string) {

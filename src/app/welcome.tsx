@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CreateTripForm } from '@/components/create-trip-form';
 import { PageTransition } from '@/components/page-transition';
 import { ThemedText } from '@/components/themed-text';
+import { TripLimitNotice } from '@/components/trip-limit-notice';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
@@ -13,7 +14,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { errorMessage, useTripState } from '@/context/trip-context';
 import { useTheme } from '@/hooks/use-theme';
-import { listMyTrips } from '@/lib/trip-api';
+import { isTripLimitError, listMyTrips } from '@/lib/trip-api';
 
 /** Shown to signed-in users who are not in a trip yet. */
 export default function WelcomeScreen() {
@@ -24,6 +25,7 @@ export default function WelcomeScreen() {
   const [inviteCode, setInviteCode] = useState('');
   const [busy, setBusy] = useState<'demo' | 'join'>();
   const [error, setError] = useState<string>();
+  const [limitReached, setLimitReached] = useState(false);
   const [hasTrips, setHasTrips] = useState(false);
 
   // The trip list in context is empty while this screen shows, so ask for the user's trips directly.
@@ -46,12 +48,14 @@ export default function WelcomeScreen() {
     if (busy) return;
     setBusy(kind);
     setError(undefined);
+    setLimitReached(false);
     try {
       await action();
       // From /new-trip the user already has a trip, so no guard flips: go to the new trip explicitly.
       router.replace('/');
     } catch (caught) {
-      setError(errorMessage(caught));
+      if (isTripLimitError(caught)) setLimitReached(true);
+      else setError(errorMessage(caught));
       setBusy(undefined);
     }
   };
@@ -114,6 +118,8 @@ export default function WelcomeScreen() {
               onPress={() => run('demo', createDemoTrip)}
             />
           </Card>
+
+          {limitReached && <TripLimitNotice />}
 
           {error && (
             <View style={[styles.error, { backgroundColor: theme.warningSoft }]}>

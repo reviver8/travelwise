@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
+import { CalendarExportButton } from '@/components/calendar-export-button';
 import { CATEGORY_ICON, Icon } from '@/components/icon';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -54,7 +55,7 @@ const STATUS: Record<ItineraryStatus, { label: string; tone: BadgeTone; icon: 'c
 
 export default function ItineraryScreen() {
   const theme = useTheme();
-  const { itinerary, trip } = useTrip();
+  const { itinerary, trip, isOrganizer } = useTrip();
   const params = useLocalSearchParams<{ day?: string }>();
   const requestedDay = Number(params.day);
   const now = new Date();
@@ -100,6 +101,8 @@ export default function ItineraryScreen() {
           );
         })}
       </ScrollView>
+
+      {isOrganizer && <CalendarExportButton trip={trip} itinerary={itinerary} />}
 
       {day.items.length === 0 ? <EmptyDay day={day} /> : <DayPlan day={day} isToday={day.day === todayDay} now={now} />}
     </Screen>

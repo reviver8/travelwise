@@ -17,7 +17,15 @@ import {
   SUGGEST_TAG_CATEGORY,
 } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
-import { findPlaceCoordinates, getLocalPlaceSuggestions, searchPlaces, type PlaceSearchResult } from '@/lib/place-search';
+import {
+  findPlaceCoordinates,
+  getLocalPlaceSuggestions,
+  getPartnerSuggestions,
+  searchPlaces,
+  type PartnerPlace,
+  type PlaceSearchResult,
+} from '@/lib/place-search';
+import { fetchPartnerPlaces, recordPartnerEvent } from '@/lib/trip-api';
 
 const NOTE_LIMIT = 280;
 const CURRENCY_SYMBOL = /^[¥$€£]\s*|\s*[¥$€£]$/g;
@@ -55,7 +63,7 @@ function clearDraft() {
 /** True when the result's address text never mentions the trip destination's first word. */
 function looksOutsideDestination(place: PlaceSearchResult, destination: string) {
   const first = destination.split(/[\s,&]/).find(Boolean)?.toLowerCase();
-  if (!first || place.source === 'catalog' || !place.address) return false;
+  if (!first || place.source !== 'openstreetmap' || !place.address) return false;
   return !place.address.toLowerCase().includes(first);
 }
 
@@ -75,6 +83,9 @@ export default function SuggestScreen() {
   const [cost, setCost] = useState(draft?.cost ?? '');
   const [selectedPlace, setSelectedPlace] = useState<PlaceSearchResult>();
   const [remoteResults, setRemoteResults] = useState<PlaceSearchResult[]>([]);
+  const [partners, setPartners] = useState<PartnerPlace[]>([]);
+  // Partner ids already counted as impressions on this screen, so re-renders do not double count.
+  const shownPartners = useRef(new Set<string>());
   const [searchStatus, setSearchStatus] = useState<'idle' | 'searching' | 'done' | 'unavailable'>('idle');
   const saved = useRef(false);
   const edited = useRef({
@@ -100,7 +111,8 @@ export default function SuggestScreen() {
 
   const title = query.trim();
   const localResults = selectedPlace ? [] : getLocalPlaceSuggestions(title, trip.destination);
-  const suggestions = [...localResults, ...remoteResults.filter((result) =>
+  const sponsored = selectedPlace ? [] : getPartnerSuggestions(title, trip.destination, partners);
+  const suggestions = [...sponsored, ...localResults, ...remoteResults.filter((result) =>
     !localResults.some((local) => local.id === result.id ||
       (local.name.toLowerCase() === result.name.toLowerCase() && local.address.toLowerCase() === result.address.toLowerCase()))
   )].slice(0, 8);
@@ -135,6 +147,25 @@ export default function SuggestScreen() {
     };
   }, [title, trip.destination, selectedPlace]);
 
+  useEffect(() => {
+    let active = true;
+    // Sponsored listings are best-effort: if they fail to load, the search works without them.
+    fetchPartnerPlaces()
+      .then((rows) => { if (active) setPartners(rows); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  const sponsoredKey = sponsored.map((result) => result.id).join(',');
+  useEffect(() => {
+    if (!sponsoredKey) return;
+    for (const id of sponsoredKey.split(',')) {
+      if (shownPartners.current.has(id)) continue;
+      shownPartners.current.add(id);
+      recordPartnerEvent(id, 'impression').catch(() => undefined);
+    }
+  }, [sponsoredKey]);
+
   // Drops the picked result (and the fields it filled in) so the user can pick again or type.
   const clearPick = () => {
     setSelectedPlace(undefined);
@@ -154,6 +185,7 @@ export default function SuggestScreen() {
   const selectPlace = (place: PlaceSearchResult) => {
     // The name field takes the picked place's name; the user can still edit it afterwards.
     setSelectedPlace(place);
+    if (place.source === 'partner') recordPartnerEvent(place.id, 'selection').catch(() => undefined);
     setQuery(place.name);
     setRemoteResults([]);
     setSearchStatus('idle');
@@ -322,6 +354,9 @@ export default function SuggestScreen() {
                     onPress={() => selectPlace(result)}
                     style={({ pressed }) => [styles.suggestion, { borderColor: theme.border }, pressed && styles.pressed]}>
                     <ThemedText type="smallBold">{result.name}</ThemedText>
+                    {result.source === 'partner' && (
+                      <ThemedText type="caption" themeColor="textSecondary" style={styles.bold}>Sponsored</ThemedText>
+                    )}
                     {!!result.address && <ThemedText type="caption" themeColor="textSecondary">{result.address}</ThemedText>}
                     {looksOutsideDestination(result, trip.destination) && (
                       <ThemedText type="caption" themeColor="warning">
@@ -368,7 +403,9 @@ export default function SuggestScreen() {
             )}
             {selectedPlace && (
               <ThemedText type="caption" themeColor="textSecondary">
-                {selectedPlace.source === 'openstreetmap' ? 'Location data © OpenStreetMap contributors' : 'Saved place'}
+                {selectedPlace.source === 'openstreetmap'
+                  ? 'Location data © OpenStreetMap contributors'
+                  : selectedPlace.source === 'partner' ? 'Sponsored listing' : 'Saved place'}
               </ThemedText>
             )}
           </View>

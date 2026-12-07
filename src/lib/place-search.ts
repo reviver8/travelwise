@@ -7,7 +7,19 @@ export type PlaceSearchResult = {
   coordinates?: Coordinates;
   price?: string;
   tag?: SuggestTag;
-  source: 'catalog' | 'openstreetmap';
+  source: 'catalog' | 'openstreetmap' | 'partner';
+};
+
+/** A sponsored place from the partner_places table. Sample rows only; there is no billing. */
+export type PartnerPlace = {
+  id: string;
+  name: string;
+  category: SuggestTag;
+  address: string;
+  latitude: number;
+  longitude: number;
+  destination: string;
+  description: string;
 };
 
 type CatalogPlace = PlaceSearchResult & { keywords: string[]; destinations: string[] };
@@ -68,6 +80,36 @@ export function getLocalPlaceSuggestions(query: string, destination: string): Pl
     })
     .slice(0, q ? 6 : 3)
     .map(({ keywords: _keywords, destinations: _destinations, ...place }) => place);
+}
+
+/**
+ * Sponsored partner places that match the typed name or address for the trip destination.
+ * Partner rows come from the database; this only filters them, so no network call happens here.
+ */
+export function getPartnerSuggestions(
+  query: string,
+  destination: string,
+  partners: PartnerPlace[],
+): PlaceSearchResult[] {
+  const q = normalize(query);
+  const dest = normalize(destination);
+  if (!dest || q.length < 2) return [];
+  const destinationWords = new Set(dest.split(' '));
+  return partners
+    .filter((partner) => destinationWords.has(normalize(partner.destination)))
+    .filter((partner) => {
+      const haystack = normalize([partner.name, partner.address, partner.category].join(' '));
+      return haystack.includes(q) || q.split(' ').every((word) => haystack.includes(word));
+    })
+    .slice(0, 3)
+    .map((partner) => ({
+      id: partner.id,
+      name: partner.name,
+      address: partner.address,
+      coordinates: { latitude: partner.latitude, longitude: partner.longitude },
+      tag: partner.category,
+      source: 'partner' as const,
+    }));
 }
 
 type PhotonFeature = {

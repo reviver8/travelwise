@@ -20,7 +20,7 @@ import {
   type Trip,
   type Votes,
 } from '@/data/trip';
-import { getLocalPlaceSuggestions } from '@/lib/place-search';
+import { getLocalPlaceSuggestions, type PartnerPlace } from '@/lib/place-search';
 import { supabase } from '@/lib/supabase';
 
 // Row shapes returned by the queries below. Regenerate with `supabase gen types` once the schema
@@ -55,6 +55,7 @@ type PollRow = {
   id: string;
   question: string;
   created_by: string;
+  created_at?: string | null;
   closes_at: string;
   planned_day?: number | null;
   planned_start?: string | null;
@@ -260,6 +261,7 @@ export async function fetchTripData(tripId: string, userId: string): Promise<Tri
     id: row.id,
     question: row.question,
     createdBy: row.created_by,
+    createdAt: row.created_at ?? undefined,
     closesAt: row.closes_at,
     plannedDay: row.planned_day ?? null,
     plannedStart: row.planned_start ?? null,
@@ -436,12 +438,33 @@ export async function upsertVote(pollId: string, userId: string, optionId: strin
 }
 
 export async function createDemoTrip() {
-  return unwrap<string>(await supabase.rpc('create_demo_trip'));
+  return unwrapTripCreate(await supabase.rpc('create_demo_trip'));
+}
+
+/** Raised when a free plan tries to organize a second trip. The database enforces this too. */
+export class TripLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TripLimitError';
+  }
+}
+
+export function isTripLimitError(error: unknown): error is TripLimitError {
+  return error instanceof Error && error.name === 'TripLimitError';
+}
+
+// SQLSTATE the create-trip trigger raises when the plan's trip limit is reached.
+const TRIP_LIMIT_SQLSTATE = '53400';
+
+/** Like unwrap, but turns the trip limit error into TripLimitError so screens can show the upgrade prompt. */
+function unwrapTripCreate(result: { data: unknown; error: { message: string; code?: string } | null }) {
+  if (result.error?.code === TRIP_LIMIT_SQLSTATE) throw new TripLimitError(result.error.message);
+  return unwrap<string>(result);
 }
 
 export async function createTrip(input: NewTrip) {
   validateNewTrip(input);
-  return unwrap<string>(
+  return unwrapTripCreate(
     await supabase.rpc('create_trip', {
       p_name: input.name.trim(),
       p_destination: input.destination.trim(),
@@ -449,6 +472,35 @@ export async function createTrip(input: NewTrip) {
       p_end_date: input.endDate,
     })
   );
+}
+
+export type PlanStatus = {
+  isPremium: boolean;
+  organizedTrips: number;
+  freeTripLimit: number;
+};
+
+type PlanRow = { is_premium: boolean; organized_trips: number; free_trip_limit: number };
+
+function toPlanStatus(row: PlanRow): PlanStatus {
+  return {
+    isPremium: row.is_premium,
+    organizedTrips: row.organized_trips,
+    freeTripLimit: row.free_trip_limit,
+  };
+}
+
+/** The signed-in user's plan and how many trips they organize. */
+export async function fetchPlanStatus() {
+  return toPlanStatus(unwrap<PlanRow>(await supabase.rpc('my_plan')));
+}
+
+/**
+ * Switches the signed-in user's plan. Stub until a payment provider exists: the database
+ * lets the user set this directly. Trips already organized are kept either way.
+ */
+export async function setPlanStatus(isPremium: boolean) {
+  return toPlanStatus(unwrap<PlanRow>(await supabase.rpc('set_plan_status', { p_premium: isPremium })));
 }
 
 export async function joinTrip(inviteCode: string) {
@@ -461,6 +513,11 @@ export async function cancelPoll(pollId: string) {
 
 export async function closePollVoting(pollId: string) {
   unwrap(await supabase.rpc('close_poll_voting', { p_poll_id: pollId }));
+}
+
+/** Logs a reminder for members who have not voted yet. Returns how many still need to vote. Organizers only; one per poll every six hours. */
+export async function remindNonVoters(pollId: string) {
+  return unwrap<number>(await supabase.rpc('remind_non_voters', { p_poll_id: pollId }));
 }
 
 export async function deletePoll(pollId: string) {
@@ -599,4 +656,19 @@ export async function scheduleIdea(ideaId: string, slot: { day: number; start: s
     p_start: slot.start,
     p_end: slot.end,
   }));
+}
+
+/** Active sponsored places. Filtered by destination on the client, see getPartnerSuggestions. */
+export async function fetchPartnerPlaces(): Promise<PartnerPlace[]> {
+  return unwrap<PartnerPlace[]>(
+    await supabase
+      .from('partner_places')
+      .select('id, name, category, address, latitude, longitude, destination, description')
+      .eq('active', true)
+  );
+}
+
+/** Records one impression or selection for a sponsored place. Callers treat failures as non-fatal. */
+export async function recordPartnerEvent(partnerId: string, event: 'impression' | 'selection') {
+  unwrap(await supabase.rpc('record_partner_event', { p_partner_id: partnerId, p_event: event }));
 }
