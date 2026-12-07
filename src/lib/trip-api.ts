@@ -20,7 +20,7 @@ import {
   type Trip,
   type Votes,
 } from '@/data/trip';
-import { getLocalPlaceSuggestions } from '@/lib/place-search';
+import { getLocalPlaceSuggestions, type PartnerPlace } from '@/lib/place-search';
 import { supabase } from '@/lib/supabase';
 
 // Row shapes returned by the queries below. Regenerate with `supabase gen types` once the schema
@@ -656,4 +656,19 @@ export async function scheduleIdea(ideaId: string, slot: { day: number; start: s
     p_start: slot.start,
     p_end: slot.end,
   }));
+}
+
+/** Active sponsored places. Filtered by destination on the client, see getPartnerSuggestions. */
+export async function fetchPartnerPlaces(): Promise<PartnerPlace[]> {
+  return unwrap<PartnerPlace[]>(
+    await supabase
+      .from('partner_places')
+      .select('id, name, category, address, latitude, longitude, destination, description')
+      .eq('active', true)
+  );
+}
+
+/** Records one impression or selection for a sponsored place. Callers treat failures as non-fatal. */
+export async function recordPartnerEvent(partnerId: string, event: 'impression' | 'selection') {
+  unwrap(await supabase.rpc('record_partner_event', { p_partner_id: partnerId, p_event: event }));
 }
