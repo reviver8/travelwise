@@ -2,62 +2,98 @@
 
 TravelWise is an Expo and React Native trip planner for groups. An organizer creates a trip, members join with an invite code, and the group shares ideas, votes in polls, and builds one live itinerary. The same codebase runs on the web and on iOS and Android. Data lives in Supabase (Postgres, Auth, Row Level Security, RPC functions, and Realtime).
 
-**Status:** Sprint 5 prototype. The core flow works against a local Supabase stack. A public deployment has not been verified, and no real participant testing has been run yet. See [Status](#status) and [docs/architecture.md](docs/architecture.md) for what is implemented, planned, or simulated.
+**Status:** Sprint 5 prototype. The core flow works against the hosted Supabase project and the local stack. The web build is deployed on Vercel. A browser smoke test on the live page has not been run, and no real participant testing has been run yet. See [Status](#status) and [docs/architecture.md](docs/architecture.md) for what is implemented, planned, or simulated.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   subgraph Clients["Client apps (one Expo codebase)"]
-    WEB["Web build (static export)<br/>Implemented"]
-    NATIVE["iOS / Android via Expo<br/>Implemented in code, not deployed or tested on a device"]
+    WEB["Web build (static export)<br/>Implemented, deployed on Vercel"]
+    NATIVE["iOS / Android via Expo<br/>Implemented in code, not run on a device"]
   end
 
   subgraph App["Expo Router app (src/)"]
-    ROUTES["Screens: src/app<br/>Overview, Ideas, Decisions, Itinerary, Join, Suggest, Operations"]
+    ROUTES["Screens: src/app<br/>Overview, Ideas, Decisions, Itinerary, Join, Suggest, Plan, Operations"]
     CTX["Trip + auth context<br/>src/context"]
     API["Data layer<br/>src/lib/trip-api.ts"]
+    INV["Invite landing page<br/>src/app/join.tsx<br/>Implemented"]
+    PS["Place search<br/>src/lib/place-search.ts<br/>Implemented: curated catalog first, live lookup second"]
+    MAP["Ideas map<br/>src/components/ui/ideas-map.tsx<br/>Implemented"]
+    TPL["Poll question templates<br/>src/components/poll-form.tsx<br/>Implemented, client-side"]
     OPS["Operations dashboard<br/>src/app/operations.tsx<br/>Implemented, in progress"]
     FT["Field-test form<br/>src/components/test-outcomes.tsx<br/>Implemented, behind EXPO_PUBLIC_SHOW_FIELD_TESTS"]
+    REMIND["Vote reminders<br/>Needs your vote card, 24 h flag, Remind button<br/>Implemented on branch vote-reminders, in-app only"]:::branch
+    ICS["Calendar export (.ics)<br/>src/lib/calendar-export.ts, organizer only<br/>Implemented on branch calendar-export-clean"]:::branch
   end
 
-  subgraph Supabase["Supabase (local stack for dev; hosted project not yet verified)"]
+  subgraph Supabase["Supabase (hosted project linked; local stack for dev)"]
     AUTH["Auth<br/>email and password"]
-    RPC["RPCs (security definer)<br/>create_trip, join by code, polls, votes,<br/>schedule and remove stops, set_plan_status,<br/>get_trip_activity"]
+    RPC["RPCs (security definer)<br/>create_trip, create_demo_trip, join_trip, preview_invite,<br/>propose_idea, remove_idea, create_poll, create_poll_slot,<br/>cancel_poll, close_poll_voting, resolve_poll, reinstate_poll,<br/>delete_finished_poll, schedule_idea, reschedule_itinerary_stop,<br/>remove_itinerary_stop, remove_trip_member, my_plan,<br/>set_plan_status, get_trip_activity, remind_non_voters, record_partner_event"]
+    DIRECT["Direct table writes under RLS<br/>ideas, idea_likes, votes, trip_test_outcomes"]
     RLS["Row Level Security<br/>member and organizer policies"]
-    DB[("Postgres<br/>trips, members, ideas, polls, votes,<br/>itinerary, activity log, trip_test_outcomes, profiles")]
+    DB[("Postgres<br/>trips, trip_members, ideas, idea_likes, polls, poll_options, votes,<br/>itinerary_days, itinerary_items, trip_activity_events, trip_test_outcomes, profiles,<br/>partner_places, partner_place_events")]
     RT["Realtime<br/>channel trip:id refreshes screens"]
-    TRIG["Triggers<br/>trip limit, schedule overlap guard"]
+    TRIG["Triggers<br/>trip limit, schedule overlap guard, vote guards, activity log"]
   end
 
-  PAY["Payment provider<br/>Planned, not built"]:::planned
+  subgraph External["External services"]
+    PHOTON["Photon geocoder<br/>photon.komoot.io, live place lookup"]:::external
+    OSMTILE["OpenStreetMap tiles<br/>tile.openstreetmap.org, map images"]:::external
+    VERCEL["Vercel static hosting<br/>hosts the web build"]:::external
+  end
+
+  EAS["Expo EAS builds<br/>Planned: device builds not run"]:::planned
+  PAY["Payment provider and partner billing<br/>Planned, not built"]:::planned
   PLAN["Premium plan switch<br/>set_plan_status (Simulated: any signed-in user can self-select a plan)"]:::simulated
+  ADS["Partner ads (Sponsored places)<br/>partner_places sample rows, no billing<br/>Simulated data, implemented on branch partner-ads-place-search"]:::branch
   SAMPLE["Tokyo and Kyoto sample trip<br/>Simulated demo data"]:::simulated
   SYNTH["Synthetic activity and test CSVs<br/>example/ (local only)"]:::simulated
+  NOTBUILT["Push notifications, native .ics file sharing<br/>Not built"]:::notbuilt
 
   WEB --> ROUTES
   NATIVE --> ROUTES
   ROUTES --> CTX
+  ROUTES --> INV
+  ROUTES --> PS
+  ROUTES --> MAP
+  ROUTES --> TPL
   ROUTES --> OPS
   ROUTES --> FT
+  ROUTES --> REMIND
+  ROUTES --> ICS
   CTX --> API
+  INV --> API
   OPS --> API
   FT --> API
+  REMIND --> API
+  ICS --> API
+  PS --> API
   API -->|"supabase-js, publishable key"| AUTH
   API --> RPC
-  API --> DB
+  API --> DIRECT
+  PS -.->|"fallback lookup when catalog misses"| PHOTON
+  PS -.->|"sponsored rows, labeled Sponsored"| ADS
+  MAP -.->|"tile requests"| OSMTILE
   RPC --> DB
+  DIRECT --> RLS
   RLS --> DB
   TRIG --> DB
   DB -->|"change events"| RT
   RT --> API
+  VERCEL -.->|"serves"| WEB
+  EAS -.->|"planned builds"| NATIVE
   PAY -.->|"planned webhook (service role)"| PLAN
   PLAN --> RPC
+  ADS --> DB
   SAMPLE --> DB
   SYNTH -.->|"offline analysis only"| OPS
 
   classDef planned stroke-dasharray: 5 5,fill:#f6f6f6,color:#555;
   classDef simulated fill:#fff4d6,stroke:#b8860b,color:#333;
+  classDef external fill:#e6f0ff,stroke:#2b6cb0,color:#1a365d;
+  classDef branch fill:#eef7ee,stroke:#2f7d32,color:#1b4d1e;
+  classDef notbuilt stroke-dasharray: 2 4,fill:#ffffff,stroke:#999,color:#888;
 ```
 
 The full set of flows and a status table are in [docs/architecture.md](docs/architecture.md).
@@ -214,12 +250,16 @@ example/            Local-only sprint notes, test artifacts (gitignored)
 | Field-test form | Implemented, internal |
 | Free trip limit (one trip) | Implemented in database; enforced for organizers |
 | Premium plan switch | Simulated: any signed-in user can self-select a plan. Must be revoked before billing. |
+| Place search | Implemented: curated catalog plus Photon live lookup |
+| Invite preview before sign-in | Implemented |
+| Poll question templates | Implemented |
 | Payments | Planned |
-| Hosted deployment | Not verified (hosted project domain did not resolve) |
+| Hosted deployment | Deployed on Vercel. Backend checks ran against the hosted project. Browser smoke test on the live page (Deploying, step 5) still to run. |
 | Native device builds | Not run on a device |
 | Automated tests | None |
 | Human user testing | Not started; no participant data |
 | A/B testing | Not started |
+| Vote reminders (in-app), partner ads (sample data), calendar export (.ics) | Implemented on branches `vote-reminders`, `partner-ads-place-search`, `calendar-export-clean`. Not merged or applied to a database. Push notifications and native file sharing are not built. |
 
 ## License
 
