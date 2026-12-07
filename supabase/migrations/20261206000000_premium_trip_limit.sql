@@ -4,7 +4,7 @@
 
 alter table public.profiles add column is_premium boolean not null default false;
 
--- Users may edit their name and color, but not their plan. Plan changes go through set_plan_status.
+-- Users may edit their name and color, but not their plan. Plan changes use the simulated demo path (see set_plan_status).
 revoke update on public.profiles from authenticated;
 grant update (name, color) on public.profiles to authenticated;
 
@@ -70,9 +70,14 @@ begin
 end;
 $$;
 
--- STUB: there is no payment provider yet, so the signed-in user can switch their own plan.
--- When billing exists, a verified payment webhook (service role) should set is_premium and this
--- function should be revoked from authenticated.
+-- SIMULATED DEMO UPGRADE PATH. There is no payment provider yet. This function lets ANY signed-in
+-- user set their own is_premium, so a user can self-select the premium plan. This is intentional
+-- for the Sprint 5 demo only and must not ship with real users or payments.
+-- Before real billing, revoke the client grant and allow only the service role (for example, a
+-- verified payment webhook). Future step, to run in a new migration:
+--   revoke execute on function public.set_plan_status(boolean) from public, anon, authenticated;
+--   grant execute on function public.set_plan_status(boolean) to service_role;
+-- The webhook then needs a version that takes the user id, because the service role has no auth.uid().
 create or replace function public.set_plan_status(p_premium boolean)
 returns jsonb
 language plpgsql
@@ -89,6 +94,7 @@ end;
 $$;
 
 revoke execute on function public.my_plan() from public, anon;
-revoke execute on function public.set_plan_status(boolean) from public, anon;
 grant execute on function public.my_plan() to authenticated;
+-- Simulated demo: the signed-in user may switch their own plan (see the note above).
+revoke execute on function public.set_plan_status(boolean) from public, anon;
 grant execute on function public.set_plan_status(boolean) to authenticated;
