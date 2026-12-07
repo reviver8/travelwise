@@ -8,7 +8,7 @@ alter table public.trip_activity_events
     'member_removed', 'idea_removed', 'stop_removed', 'reminder_sent'
   ));
 
--- Returns how many members still have no vote on the poll. Organizers only.
+-- Returns how many non-organizer members still have no vote on the poll. Organizers only.
 create function public.remind_non_voters(p_poll_id uuid)
 returns integer
 language plpgsql
@@ -44,6 +44,7 @@ begin
   select count(*) into v_pending
   from public.trip_members m
   where m.trip_id = v_poll.trip_id
+    and m.role <> 'organizer'
     and not exists (
       select 1 from public.votes v
       where v.poll_id = p_poll_id and v.user_id = m.user_id
