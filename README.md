@@ -23,8 +23,8 @@ flowchart LR
     TPL["Poll question templates<br/>src/components/poll-form.tsx<br/>Implemented, client-side"]
     OPS["Operations dashboard<br/>src/app/operations.tsx<br/>Implemented, in progress"]
     FT["Field-test form<br/>src/components/test-outcomes.tsx<br/>Implemented, behind EXPO_PUBLIC_SHOW_FIELD_TESTS"]
-    REMIND["Vote reminders<br/>Needs your vote card, 24 h flag, Remind button<br/>Implemented on branch vote-reminders, in-app only"]:::branch
-    ICS["Calendar export (.ics)<br/>src/lib/calendar-export.ts, organizer only<br/>Implemented on branch calendar-export-clean"]:::branch
+    REMIND["Vote reminders<br/>Needs your vote card, 24 h flag, Remind button<br/>Implemented in code, in-app only"]:::branch
+    ICS["Calendar export (.ics)<br/>src/lib/calendar-export.ts, organizer only<br/>Implemented in code"]:::branch
   end
 
   subgraph Supabase["Supabase (hosted project linked; local stack for dev)"]
@@ -46,7 +46,7 @@ flowchart LR
   EAS["Expo EAS builds<br/>Planned: device builds not run"]:::planned
   PAY["Payment provider and partner billing<br/>Planned, not built"]:::planned
   PLAN["Premium plan switch<br/>set_plan_status (Simulated: any signed-in user can self-select a plan)"]:::simulated
-  ADS["Partner ads (Sponsored places)<br/>partner_places sample rows, no billing<br/>Simulated data, implemented on branch partner-ads-place-search"]:::branch
+  ADS["Partner ads (Sponsored places)<br/>partner_places sample rows, no billing<br/>Simulated data, implemented in code"]:::branch
   SAMPLE["Tokyo and Kyoto sample trip<br/>Simulated demo data"]:::simulated
   SYNTH["Synthetic activity and test CSVs<br/>example/ (local only)"]:::simulated
   NOTBUILT["Push notifications, native .ics file sharing<br/>Not built"]:::notbuilt
@@ -259,7 +259,7 @@ example/            Local-only sprint notes, test artifacts (gitignored)
 | Automated tests | None |
 | Human user testing | Not started; no participant data |
 | A/B testing | Not started |
-| Vote reminders (in-app), partner ads (sample data), calendar export (.ics) | Implemented on branches `vote-reminders`, `partner-ads-place-search`, `calendar-export-clean`. Not merged or applied to a database. Push notifications and native file sharing are not built. |
+| Vote reminders (in-app), partner ads (sample data), calendar export (.ics) | Implemented in code (merged into `premium-trip-limit`). Migrations are not applied to the hosted production database. Push notifications and native file sharing are not built. |
 
 ## License
 

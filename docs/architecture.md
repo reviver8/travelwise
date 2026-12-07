@@ -3,7 +3,7 @@
 Status legend used in every diagram and table:
 
 - **Implemented**: built and in this repository on the current branch (`premium-trip-limit`). Hosted pieces note what was checked in the Sprint 5 evidence run.
-- **Implemented on branch**: code exists on a named feature branch, not yet merged, and not yet applied to any database. Branch names are in the table.
+- **Implemented in code**: merged into `premium-trip-limit`. Its migrations are not applied to the hosted production database yet.
 - **Planned**: on the roadmap, not built.
 - **Simulated**: built as a stub or sample that stands in for a real service.
 - **Not built**: no code in the repository and not in the Sprint 5 scope. Listed so reviewers can see it was considered.
@@ -27,8 +27,8 @@ flowchart LR
     TPL["Poll question templates<br/>src/components/poll-form.tsx<br/>Implemented, client-side"]
     OPS["Operations dashboard<br/>src/app/operations.tsx<br/>Implemented, in progress"]
     FT["Field-test form<br/>src/components/test-outcomes.tsx<br/>Implemented, behind EXPO_PUBLIC_SHOW_FIELD_TESTS"]
-    REMIND["Vote reminders<br/>Needs your vote card, 24 h flag, Remind button<br/>Implemented on branch vote-reminders, in-app only"]:::branch
-    ICS["Calendar export (.ics)<br/>src/lib/calendar-export.ts, organizer only<br/>Implemented on branch calendar-export-clean"]:::branch
+    REMIND["Vote reminders<br/>Needs your vote card, 24 h flag, Remind button<br/>Implemented in code, in-app only"]:::branch
+    ICS["Calendar export (.ics)<br/>src/lib/calendar-export.ts, organizer only<br/>Implemented in code"]:::branch
   end
 
   subgraph Supabase["Supabase (hosted project linked; local stack for dev)"]
@@ -50,7 +50,7 @@ flowchart LR
   EAS["Expo EAS builds<br/>Planned: device builds not run"]:::planned
   PAY["Payment provider and partner billing<br/>Planned, not built"]:::planned
   PLAN["Premium plan switch<br/>set_plan_status (Simulated: any signed-in user can self-select a plan)"]:::simulated
-  ADS["Partner ads (Sponsored places)<br/>partner_places sample rows, no billing<br/>Simulated data, implemented on branch partner-ads-place-search"]:::branch
+  ADS["Partner ads (Sponsored places)<br/>partner_places sample rows, no billing<br/>Simulated data, implemented in code"]:::branch
   SAMPLE["Tokyo and Kyoto sample trip<br/>Simulated demo data"]:::simulated
   SYNTH["Synthetic activity and test CSVs<br/>example/ (local only)"]:::simulated
   NOTBUILT["Push notifications, native .ics file sharing<br/>Not built"]:::notbuilt
@@ -136,7 +136,7 @@ sequenceDiagram
   S-->>B: Realtime change event, refetch itinerary
 ```
 
-### 2a. Vote reminder (Implemented on branch vote-reminders)
+### 2a. Vote reminder (Implemented in code)
 
 ```mermaid
 sequenceDiagram
@@ -179,7 +179,7 @@ sequenceDiagram
   P-->>U: candidate places with coordinates (OpenStreetMap data)
 ```
 
-### 5. Calendar export (Implemented on branch calendar-export-clean)
+### 5. Calendar export (Implemented in code)
 
 ```mermaid
 sequenceDiagram
@@ -208,12 +208,12 @@ sequenceDiagram
 | Invite preview before sign-in (trip name, dates, member count, organizer name) | Implemented | `preview_invite` RPC, `src/app/join.tsx` |
 | Ideas and likes | Implemented | `src/app/suggest.tsx`, `src/app/(tabs)/ideas.tsx`, `idea_likes` |
 | Place search: curated catalog plus Photon live lookup | Implemented (two sources; the catalog is sample data for Tokyo and Kyoto) | `src/lib/place-search.ts`, `src/data/trip.ts` |
-| Partner ads: Sponsored places in place search | Implemented on branch `partner-ads-place-search`. Sample partners only (**Simulated**), impressions and selections logged, no billing. | `20261207200000_partner_places.sql` (`partner_places`, `partner_place_events`, `record_partner_event`), `src/lib/place-search.ts`, `src/app/suggest.tsx` |
+| Partner ads: Sponsored places in place search | Implemented in code (merged from `partner-ads-place-search`). Sample partners only (**Simulated**), impressions and selections logged, no billing. | `20261207200000_partner_places.sql` (`partner_places`, `partner_place_events`, `record_partner_event`), `src/lib/place-search.ts`, `src/app/suggest.tsx` |
 | Ideas map with OpenStreetMap tiles | Implemented | `src/components/ui/ideas-map.tsx` |
 | Polls, votes, confirmed stops, overlap checks | Implemented | `src/app/(tabs)/decisions.tsx`, `src/app/(tabs)/itinerary.tsx`, migrations |
 | Poll question templates (visit, eat, do, add) | Implemented, client-side | `src/components/poll-form.tsx` |
-| Vote reminders: organizer nudge, "Needs your vote" card, 24 hour flag | Implemented on branch `vote-reminders`. In-app only, 6 hour limit per poll, logged as `reminder_sent`. No push notification. | `20261207100000_vote_reminders.sql` (`remind_non_voters`), `src/app/(tabs)/index.tsx`, `src/app/(tabs)/decisions.tsx` |
-| Calendar export (.ics) of confirmed stops | Implemented on branch `calendar-export-clean`. Organizer only and gated by the premium check, which uses the **simulated** plan switch. Web downloads a file; native shares plain text, not a file. Times are floating (no time zone stored). | `src/lib/calendar-export.ts`, `src/components/calendar-export-button.tsx`, `src/app/(tabs)/itinerary.tsx`, `src/lib/calendar-export.test.mts` (not wired to an npm script) |
+| Vote reminders: organizer nudge, "Needs your vote" card, 24 hour flag | Implemented in code (merged from `vote-reminders`). In-app only, 6 hour limit per poll, logged as `reminder_sent`. No push notification. | `20261207100000_vote_reminders.sql` (`remind_non_voters`), `src/app/(tabs)/index.tsx`, `src/app/(tabs)/decisions.tsx` |
+| Calendar export (.ics) of confirmed stops | Implemented in code (merged from `calendar-export-clean`). Organizer only and gated by the premium check, which uses the **simulated** plan switch. Web downloads a file; native shares plain text, not a file. Times are floating (no time zone stored). | `src/lib/calendar-export.ts`, `src/components/calendar-export-button.tsx`, `src/app/(tabs)/itinerary.tsx`, `src/lib/calendar-export.test.mts` (not wired to an npm script) |
 | Edit schedule and remove stops | Implemented | `reschedule_itinerary_stop`, `remove_itinerary_stop` |
 | Realtime refresh | Implemented | `src/lib/trip-api.ts` (channel `trip:<id>`) |
 | Row Level Security and RPC authorization | Implemented | `supabase/migrations/` |
@@ -227,7 +227,7 @@ sequenceDiagram
 | Web build hosting on Vercel | Implemented and deployed. The Sprint 5 evidence run checked the home page, a deep link, `/join`, and the JS bundle. A browser sign-in on the live page has not been run. | `dist/`, `EXPO_PUBLIC_APP_URL`, README Deploying |
 | Hosted Supabase project | Implemented and linked. Backend checks (trip limit, trip creation, invite preview) ran against it in the Sprint 5 evidence run. The three branch migrations have not been applied to it. | `supabase/.temp/linked-project.json`, `supabase/migrations/` |
 | Native device builds (iOS and Android) | **Planned** for testing: not run on a device | `eas build` |
-| Automated tests (unit, E2E) | **Planned**: none wired into the repo. One unit test file exists on branch `calendar-export-clean`. | |
+| Automated tests (unit, E2E) | **Planned**: none wired into the repo. Unit test file `src/lib/calendar-export.test.mts` passes (6 of 6 under Node 22). No npm script runs it. | |
 | Human user testing (T1 to T6) | **Planned**: no participants yet | `example/sprint-5/Field test and demo.md` |
 | A/B testing | **Planned**: not started | |
 | Push notifications for reminders (email, SMS, or device push) | **Not built**: reminders are in-app only | none |
