@@ -315,6 +315,11 @@ export default function OverviewScreen() {
                 <ThemedText type="caption" themeColor="textSecondary">
                   Closes {formatClose(poll.closesAt)}
                 </ThemedText>
+                {isWaitingOver24h(poll) && (
+                  <ThemedText type="caption" style={styles.bold}>
+                    Open for over 24 hours. Your vote is still needed.
+                  </ThemedText>
+                )}
               </View>
               <Button
                 label="Vote"
@@ -629,6 +634,14 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "Sat, Dec 8 at 6:00 PM" in the device time zone. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A poll that has been open for more than 24 hours, so members who have not voted are flagged. */
+function isWaitingOver24h(poll: Poll, now = Date.now()) {
+  if (!poll.createdAt) return false;
+  return now - new Date(poll.createdAt).getTime() > DAY_MS;
+}
+
 function formatClose(iso: string) {
   const d = new Date(iso);
   const hour = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
