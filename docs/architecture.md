@@ -120,6 +120,7 @@ sequenceDiagram
 | Free plan limit of one organized trip | Implemented in database | `supabase/migrations/20261206000000_premium_trip_limit.sql` |
 | Premium plan switch | **Simulated demo path**: any signed-in user can self-select a plan through `set_plan_status`. Must be revoked (authenticated off, service role on) before real billing. | same migration, `src/lib/trip-api.ts`, `src/app/plan.tsx` |
 | Payment provider and webhook | **Planned**: not built | would set `is_premium` with the service role |
+| Calendar export (.ics of confirmed stops, premium organizers only) | Implemented. The plan gate runs in the app and uses the simulated plan switch. Web downloads the file. Native shares the text, not a file, because no file-sharing module is installed yet. | `src/lib/calendar-export.ts`, `src/components/calendar-export-button.tsx`, `src/app/(tabs)/itinerary.tsx` |
 | Operations dashboard: counts, recent events, CSV export | Implemented, in progress | `src/app/operations.tsx`, `get_trip_activity` RPC |
 | Field-test outcome form and CSV | Implemented, internal only | `src/components/test-outcomes.tsx`, `trip_test_outcomes` table |
 | Tokyo and Kyoto sample trip | **Simulated** demo data | `scripts/seed-tokyo-demo.sql` |
