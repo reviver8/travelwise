@@ -55,6 +55,7 @@ type PollRow = {
   id: string;
   question: string;
   created_by: string;
+  created_at?: string | null;
   closes_at: string;
   planned_day?: number | null;
   planned_start?: string | null;
@@ -260,6 +261,7 @@ export async function fetchTripData(tripId: string, userId: string): Promise<Tri
     id: row.id,
     question: row.question,
     createdBy: row.created_by,
+    createdAt: row.created_at ?? undefined,
     closesAt: row.closes_at,
     plannedDay: row.planned_day ?? null,
     plannedStart: row.planned_start ?? null,
@@ -511,6 +513,11 @@ export async function cancelPoll(pollId: string) {
 
 export async function closePollVoting(pollId: string) {
   unwrap(await supabase.rpc('close_poll_voting', { p_poll_id: pollId }));
+}
+
+/** Logs a reminder for members who have not voted yet. Returns how many still need to vote. Organizers only; one per poll every six hours. */
+export async function remindNonVoters(pollId: string) {
+  return unwrap<number>(await supabase.rpc('remind_non_voters', { p_poll_id: pollId }));
 }
 
 export async function deletePoll(pollId: string) {

@@ -15,7 +15,7 @@ import { errorMessage, useTrip } from '@/context/trip-context';
 import { isPollOpen, type Idea, type Poll } from '@/data/trip';
 import { useTheme } from '@/hooks/use-theme';
 import { confirmAction } from '@/lib/alert';
-import { reinstatePoll } from '@/lib/trip-api';
+import { reinstatePoll, remindNonVoters } from '@/lib/trip-api';
 
 export default function DecisionsScreen() {
   const { pollId, compose } = useLocalSearchParams<{ pollId?: string; compose?: string }>();
@@ -214,6 +214,7 @@ function PollView({
   // Inline two-step confirmation for closing voting: first press asks, second press resolves.
   const [confirmingClose, setConfirmingClose] = useState<string>();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [reminding, setReminding] = useState(false);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
@@ -331,6 +332,21 @@ function PollView({
     void cancelPoll(poll.id)
       .catch((error) => setMessage({ text: errorMessage(error), error: true }))
       .finally(() => setSaving(false));
+  };
+  const remindPending = async () => {
+    if (reminding) return;
+    setReminding(true);
+    setMessage(undefined);
+    try {
+      const pending = await remindNonVoters(poll.id);
+      setMessage({
+        text: `Reminder recorded. ${pending} ${pending === 1 ? 'member still needs' : 'members still need'} to vote. They will see this poll under Needs your vote.`,
+      });
+    } catch (error) {
+      setMessage({ text: errorMessage(error), error: true });
+    } finally {
+      setReminding(false);
+    }
   };
   const requestDeletion = () => confirmPollAction(
     'Delete poll',
@@ -508,6 +524,16 @@ function PollView({
                     </Pressable>
                   ))}
                 </View>
+              )}
+              {open && (
+                <Button
+                  label={reminding ? 'Recording reminder…' : 'Remind non-voters'}
+                  icon="vote"
+                  variant="outline"
+                  size="small"
+                  disabled={reminding}
+                  onPress={remindPending}
+                />
               )}
               {needsSchedule && (
                 <>

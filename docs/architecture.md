@@ -25,7 +25,7 @@ flowchart LR
 
   subgraph Supabase["Supabase (local stack for dev; hosted project not yet verified)"]
     AUTH["Auth<br/>email and password"]
-    RPC["RPCs (security definer)<br/>create_trip, join by code, polls, votes,<br/>schedule and remove stops, set_plan_status,<br/>get_trip_activity"]
+    RPC["RPCs (security definer)<br/>create_trip, join by code, polls, votes,<br/>schedule and remove stops, remind_non_voters, set_plan_status,<br/>get_trip_activity"]
     RLS["Row Level Security<br/>member and organizer policies"]
     DB[("Postgres<br/>trips, members, ideas, polls, votes,<br/>itinerary, activity log, trip_test_outcomes, profiles")]
     RT["Realtime<br/>channel trip:id refreshes screens"]
@@ -121,6 +121,7 @@ sequenceDiagram
 | Premium plan switch | **Simulated demo path**: any signed-in user can self-select a plan through `set_plan_status`. Must be revoked (authenticated off, service role on) before real billing. | same migration, `src/lib/trip-api.ts`, `src/app/plan.tsx` |
 | Payment provider and webhook | **Planned**: not built | would set `is_premium` with the service role |
 | Operations dashboard: counts, recent events, CSV export | Implemented, in progress | `src/app/operations.tsx`, `get_trip_activity` RPC |
+| Vote reminders: organizer "Remind non-voters" on open polls (at most once per poll every six hours, logged as `reminder_sent`), and a "Needs your vote" card on Home that flags polls open over 24 hours | Implemented, in-app only: no push or email notifications | `remind_non_voters` RPC, `supabase/migrations/20261207100000_vote_reminders.sql`, `src/app/(tabs)/decisions.tsx`, `src/app/(tabs)/index.tsx` |
 | Field-test outcome form and CSV | Implemented, internal only | `src/components/test-outcomes.tsx`, `trip_test_outcomes` table |
 | Tokyo and Kyoto sample trip | **Simulated** demo data | `scripts/seed-tokyo-demo.sql` |
 | Synthetic activity and verification files | **Simulated** test evidence, not human data | `example/` (gitignored) |
