@@ -436,12 +436,33 @@ export async function upsertVote(pollId: string, userId: string, optionId: strin
 }
 
 export async function createDemoTrip() {
-  return unwrap<string>(await supabase.rpc('create_demo_trip'));
+  return unwrapTripCreate(await supabase.rpc('create_demo_trip'));
+}
+
+/** Raised when a free plan tries to organize a second trip. The database enforces this too. */
+export class TripLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TripLimitError';
+  }
+}
+
+export function isTripLimitError(error: unknown): error is TripLimitError {
+  return error instanceof Error && error.name === 'TripLimitError';
+}
+
+// SQLSTATE the create-trip trigger raises when the plan's trip limit is reached.
+const TRIP_LIMIT_SQLSTATE = '53400';
+
+/** Like unwrap, but turns the trip limit error into TripLimitError so screens can show the upgrade prompt. */
+function unwrapTripCreate(result: { data: unknown; error: { message: string; code?: string } | null }) {
+  if (result.error?.code === TRIP_LIMIT_SQLSTATE) throw new TripLimitError(result.error.message);
+  return unwrap<string>(result);
 }
 
 export async function createTrip(input: NewTrip) {
   validateNewTrip(input);
-  return unwrap<string>(
+  return unwrapTripCreate(
     await supabase.rpc('create_trip', {
       p_name: input.name.trim(),
       p_destination: input.destination.trim(),
@@ -449,6 +470,35 @@ export async function createTrip(input: NewTrip) {
       p_end_date: input.endDate,
     })
   );
+}
+
+export type PlanStatus = {
+  isPremium: boolean;
+  organizedTrips: number;
+  freeTripLimit: number;
+};
+
+type PlanRow = { is_premium: boolean; organized_trips: number; free_trip_limit: number };
+
+function toPlanStatus(row: PlanRow): PlanStatus {
+  return {
+    isPremium: row.is_premium,
+    organizedTrips: row.organized_trips,
+    freeTripLimit: row.free_trip_limit,
+  };
+}
+
+/** The signed-in user's plan and how many trips they organize. */
+export async function fetchPlanStatus() {
+  return toPlanStatus(unwrap<PlanRow>(await supabase.rpc('my_plan')));
+}
+
+/**
+ * Switches the signed-in user's plan. Stub until a payment provider exists: the database
+ * lets the user set this directly. Trips already organized are kept either way.
+ */
+export async function setPlanStatus(isPremium: boolean) {
+  return toPlanStatus(unwrap<PlanRow>(await supabase.rpc('set_plan_status', { p_premium: isPremium })));
 }
 
 export async function joinTrip(inviteCode: string) {
